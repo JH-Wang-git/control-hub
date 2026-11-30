@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- 10.0.19041 才能用 WinRT 的 GSMTC（读播放器标题/进度、拖动进度条） -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ControlHub</AssemblyName>
@@ -16,6 +18,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <!-- config/ 是用户自己的配置（含上传的图片），既不打进程序，也不随发布复制 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);config\**</DefaultItemExcludes>
+    <!-- docs/ 里放了示例工程（SmtcBridge 有自己的 obj/bin 与 AssemblyInfo），不能进主项目编译 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);docs\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

@@ -10,13 +10,19 @@ namespace ControlHub;
 /// </summary>
 public sealed class TrayApp : ApplicationContext
 {
+    /// <summary>
+    /// 托盘气泡通知的入口：服务端（比如手机低电上报）通过它弹 Windows 通知。
+    /// 托盘没起来（比如无桌面会话）时为 null，调用方要判空。
+    /// </summary>
+    public static Action<string, string>? Notify { get; private set; }
+
     private readonly NotifyIcon _icon;
     private readonly StatusForm _form;
     private readonly string _appUrl;
     private readonly string _adminUrl;
     private readonly Action _exit;
 
-    public TrayApp(string appUrl, string adminUrl, string token, string configPath, Action exit, bool showWindow)
+    public TrayApp(string appUrl, string adminUrl, string token, string configPath, Action exit, bool showWindow, string label = "")
     {
         _appUrl = appUrl;
         _adminUrl = adminUrl;
@@ -38,12 +44,14 @@ public sealed class TrayApp : ApplicationContext
 
         _icon = new NotifyIcon
         {
-            Text = "ControlHub 局域网控制台",
+            Text = "ControlHub 局域网控制台" + label,
             Icon = LoadIcon(),
             Visible = true,
             ContextMenuStrip = menu
         };
         _icon.DoubleClick += (_, _) => ShowWindow();
+
+        Notify = Balloon;
 
         if (showWindow) ShowWindow();
 
@@ -88,6 +96,19 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private void HideWindow() => _form.Hide();
+
+    /// <summary>弹一条 Windows 通知（托盘气泡）。</summary>
+    private void Balloon(string title, string text)
+    {
+        try
+        {
+            _icon.BalloonTipTitle = title;
+            _icon.BalloonTipText = text;
+            _icon.BalloonTipIcon = ToolTipIcon.Warning;
+            _icon.ShowBalloonTip(8000);
+        }
+        catch { /* 通知失败不影响服务 */ }
+    }
 
     private static void OpenUrl(string url)
     {

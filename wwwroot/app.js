@@ -105,10 +105,21 @@
     document.body.classList.toggle('noblur', g.blur === 0);
     // 颜色透明度：100 表示按钮填色全透明，0 表示实心
     document.body.style.setProperty('--galpha', (100 - g.alpha) + '%');
+    // 网格外侧/缝隙那层玻璃用同一个 --galpha（见 style.css），保证和按钮永远一致
     // 模糊程度：0 → 0px（背景图原样透出），100 → 30px
     document.body.style.setProperty('--gblur', (g.blur * 0.3).toFixed(1) + 'px');
     // 不模糊时就不要额外提高饱和度了，否则背景颜色会被染色
     document.body.style.setProperty('--gsat', g.blur === 0 ? '1' : '1.45');
+    // 网格外侧与按钮缝隙那层玻璃用什么颜色：固定中性深色。
+    // 这里绝不能取按钮色 —— 那层铺满整页，按钮色会被涂到缝隙和背景图上（看起来像颜色溢出）。
+    document.body.style.setProperty('--gbase', '#141a22');
+    // 按钮 / 状态条顶部高光的范围：没设就是全局默认 3px 的柔光
+    const hl = page && page.highlight > 0 ? Math.min(40, Math.round(page.highlight)) : 3;
+    document.body.style.setProperty('--hl', hl + 'px');
+    // 高光强度（白色不透明度）：没设就是全局默认 35%，0 = 完全不要高光
+    const hla = page && page.highlightAlpha != null
+      ? Math.max(0, Math.min(100, Math.round(page.highlightAlpha))) : 35;
+    document.body.style.setProperty('--hla', (hla / 100).toFixed(2));
 
     if (url === bgUrl) { applyTextColors(); return; }
     bgUrl = url;
@@ -124,6 +135,42 @@
     document.body.classList.add('has-bg');
     measureBackground(url);
   }
+
+  // 手机壳（Android）里每次连上电脑都报一次电量：低于阈值时让电脑弹通知
+  function reportBattery() {
+    const nat = window.ControlHubNative;
+    if (!nat) return;
+    try {
+      const level = Number(nat.batteryLevel());
+      const th = nat.batteryThreshold ? Number(nat.batteryThreshold()) : 30;
+      const charging = nat.batteryCharging ? !!nat.batteryCharging() : false;
+      if (level >= 0) {
+        send({ type: 'phoneBattery', level, threshold: th, charging });
+        dbg('battery: level=' + level + ' th=' + th + ' charging=' + charging);
+      }
+    } catch (e) { dbg('battery: ' + e.message); }
+  }
+
+  // 电量只在连上那一下报是查不出变化的（模拟电量、掉电都不会触发重连），
+  // 所以每分钟查一次，变化了才发；回到前台也补查一次。
+  let lastBatterySent = -999;
+  function maybeReportBattery(force) {
+    const nat = window.ControlHubNative;
+    if (!nat) return;
+    let level = -999;
+    try { level = Number(nat.batteryLevel()); } catch { }
+    if (!force && level === lastBatterySent) return;
+    lastBatterySent = level;
+    reportBattery();
+  }
+  setInterval(() => {
+    if (ws && ws.readyState === 1) maybeReportBattery(false);
+  }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && ws && ws.readyState === 1) maybeReportBattery(true);
+  });
+
+
 
   // 采样背景图平均亮度，供毛玻璃按钮判断黑白字
   function measureBackground(url) {
@@ -173,6 +220,15 @@
       }
       el.style.setProperty('--wfg', fg);
     });
+
+    // 页签与右下角状态胶囊也按按钮的规则来决定黑/白字
+    document.querySelectorAll('#tabs .tab, footer .pill').forEach((el) => {
+      const own = el.dataset.color || '#141a22';
+      const fg = (glass && bgLum >= 0)
+        ? (bgLum > 0.45 ? BLACK : WHITE)
+        : textColorOn(own, false);
+      el.style.setProperty('--fg', fg);
+    });
   }
 
   // ---------------- 渲染 ----------------
@@ -211,6 +267,7 @@
     grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
     grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
     grid.style.gap = `${clampGap(page.rowGap)}px ${clampGap(page.colGap)}px`;
+    grid.classList.toggle('layout-left', page.layout === 'left');
 
     const occupied = new Set();
     const mark = (r, c, rs, cs) => {
@@ -226,7 +283,7 @@
       const rs = Math.max(1, Math.min(b.rowSpan || 1, rows - r));
       const cs = Math.max(1, Math.min(b.colSpan || 1, cols - c));
       mark(r, c, rs, cs);
-      grid.appendChild(makeTile(b, r, c, rs, cs));
+      grid.appendChild(makeTile(b, r, c, rs, cs, page));
     }
 
     // 2) 状态模块（和按钮共用一张网格）
@@ -246,21 +303,25 @@
       el.style.gridRow = `${r + 1} / span ${rs}`;
       el.style.gridColumn = `${c + 1} / span ${cs}`;
       if (w.color) el.style.setProperty('--wc', w.color);
-      el.innerHTML = widgetHtml(w, stats, now);
+      // 状态条底色：跟随本页按钮颜色（可用模块里的开关关掉）
+      const wBg = pickColor(w.color, page, w.usePageColor);
+      if (wBg) el.style.setProperty('--wbgc', wBg);
+      const al = alignStyle(w.align);
+      if (al) el.setAttribute('style', (el.getAttribute('style') || '') + al);
+      el.innerHTML = widgetHtml(w, stats, now, page);
+      // 拖动条直接挂在元素自己身上：不依赖 #grid 的委托（之前手机上出现
+      // 「整块按下去没反应」，委托链上任何一个环节改行为都会让它失效）。
+      if (w.kind === 'slider') {
+        el.addEventListener('pointerdown', (ev) => {
+          if (sliderDrag) return;
+          ev.stopPropagation();
+          startSlider(el, ev);
+        });
+      }
       grid.appendChild(el);
     }
 
-    // 3) 空位（视觉占位，不接受点击）
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (occupied.has(`${r},${c}`)) continue;
-        const d = document.createElement('div');
-        d.className = 'tile empty';
-        d.style.gridRow = String(r + 1);
-        d.style.gridColumn = String(c + 1);
-        grid.appendChild(d);
-      }
-    }
+    // 3) 空位不画任何东西——直接露出背景图
 
     applyTextColors();
     requestAnimationFrame(sizeWidgets);
@@ -268,6 +329,8 @@
   }
 
   // 只更新模块里的数字，不重建 DOM（避免打断正在按的按钮）
+  let lastStatsAt = 0;
+
   function updateWidgets() {
     const page = currentPage();
     if (!page) return;
@@ -280,19 +343,77 @@
       if (!w.id) continue;
       const el = grid.querySelector(`.widget[data-wid="${w.id}"]`);
       if (!el) continue;
-      el.innerHTML = widgetHtml(w, stats, now);
+      // 拖动条就地更新数值，不重建 DOM，免得手指拖到一半被换掉
+      if (w.kind === 'slider') { updateSlider(el, w, stats); continue; }
+      // 歌词模块：内容没变就不重建，否则滚动动画会每秒被打回开头
+      if (w.kind === 'lyric') {
+        const sig = [stats.mediaTitle, stats.mediaArtist, stats.mediaHasLyrics, stats.mediaLyric, stats.mediaLyricTrans].join('|');
+        if (el.dataset.sig !== sig) {
+          el.dataset.sig = sig;
+          el.innerHTML = widgetHtml(w, stats, now, page);
+          applyMarquee(el, true);
+        } else {
+          applyMarquee(el);
+        }
+        continue;
+      }
+      el.innerHTML = widgetHtml(w, stats, now, page);
     }
     sizeWidgets();
   }
 
-  function makeTile(b, row, col, rowSpan, colSpan) {
+  // 歌词一行放不下时，让它慢慢向左滚动（复制一份做无缝循环）
+  // force: 内容刚重建时强制重启动画
+  function applyMarquee(el, force) {
+    const box = el.querySelector('.wll');
+    const track = box && box.querySelector('.wllt');
+    if (!box || !track) return;
+    if (!force && box._anim && box._anim.playState === 'running') return;
+    if (box._anim) { box._anim.cancel(); box._anim = null; }
+    box.classList.remove('run');
+    const first = track.firstElementChild;
+    if (!first) return;
+    const avail = box.clientWidth;
+    const one = first.getBoundingClientRect().width;
+    if (!avail || !one || one <= avail - 1) return;
+    const gap = parseFloat(getComputedStyle(track).columnGap || getComputedStyle(track).gap) || 24;
+    const shift = one + gap;
+    box.classList.add('run');
+    // 60px/秒；两端各停 1 秒（用 WAAPI 才能精确插入停顿）
+    const moveMs = Math.min(30000, Math.max(4000, shift / 60 * 1000));
+    const pause = 1000;
+    const total = moveMs + pause * 2;
+    box._anim = track.animate([
+      { transform: 'translateX(0px)', offset: 0 },
+      { transform: 'translateX(0px)', offset: pause / total },
+      { transform: `translateX(${-shift.toFixed(1)}px)`, offset: (pause + moveMs) / total },
+      { transform: `translateX(${-shift.toFixed(1)}px)`, offset: 1 }
+    ], { duration: total, iterations: Infinity, easing: 'linear' });
+  }
+
+  // 颜色取舍：
+  //   usePage === true  → 一律用本页「按钮颜色」（自己有颜色也不用）
+  //   usePage === false → 不用本页颜色，只用自身颜色
+  //   留空（undefined） → 自动：自己有颜色就用自己的，没有才用本页按钮颜色
+  function pickColor(own, page, usePage) {
+    const pageC = (page && page.buttonColor) || '';
+    if (usePage === true) return pageC || own || '';
+    if (usePage === false) return own || '';
+    return own || pageC || '';
+  }
+
+  function makeTile(b, row, col, rowSpan, colSpan, page) {
     const el = document.createElement('div');
-    el.className = 'tile';
+    const tileColor = pickColor(b.color, page, b.usePageColor) || '#1b2530';
+    el.className = 'tile' + (b.transparent ? ' transp' : '');
     el.dataset.id = b.id;
-    el.dataset.color = b.color || '#1b2530';
+    el.dataset.color = tileColor;
     el.style.gridRow = `${row + 1} / span ${rowSpan || 1}`;
     el.style.gridColumn = `${col + 1} / span ${colSpan || 1}`;
-    el.style.setProperty('--c', b.color || '#1b2530');
+    el.style.setProperty('--c', tileColor);
+
+    // 本页图标尺寸：设了就用固定像素，否则让 CSS 按屏幕自适应
+    if (page && page.iconSize > 0) el.style.setProperty('--isz', page.iconSize + 'px');
 
     if (b.iconImage) {
       const box = document.createElement('div');
@@ -301,6 +422,11 @@
       img.src = b.iconImage;
       img.alt = '';
       img.draggable = false;
+      // 图标文件不在了就退回文字/表情图标，别留一个破图
+      img.onerror = () => {
+        box.textContent = b.icon || '▢';
+        img.remove();
+      };
       box.appendChild(img);
       el.appendChild(box);
     } else if (b.icon) {
@@ -313,12 +439,14 @@
     const lbl = document.createElement('div');
     lbl.className = 'lbl';
     lbl.textContent = b.label || '按钮';
+    lbl.setAttribute('style', fontStyle(page, 'button', b.fonts, 'label'));
     el.appendChild(lbl);
 
     if (b.sub) {
       const s = document.createElement('div');
       s.className = 'sub';
       s.textContent = b.sub;
+      s.setAttribute('style', fontStyle(page, 'button', b.fonts, 'sub'));
       el.appendChild(s);
     }
 
@@ -333,22 +461,83 @@
       t.className = 'tab' + (p.id === state.current ? ' active' : '');
       t.dataset.id = p.id;
       t.dataset.index = String(i);
+      // 页签当成按钮：颜色取这一页的默认按钮色（没设就用全局的按钮色，再没有就用深灰）
+      const tabColor = p.buttonColor || (state.cfg && state.cfg.buttonColor) || '#1b2530';
+      t.dataset.color = tabColor;
+      t.style.setProperty('--c', tabColor);
+      if (p.iconSize > 0) t.style.setProperty('--isz', p.iconSize + 'px');
       t.innerHTML = `${escapeHtml(p.name || ('页 ' + (i + 1)))}`;
       tabs.appendChild(t);
     });
+    applyTextColors();
   }
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
+  // ---------------- 字体 ----------------
+
+  // 每个模块里有哪几段文字可以单独设字体
+  function fontRoles(kind) {
+    switch (kind) {
+      case 'clock': return [['value', '时间']];
+      case 'date': return [['label', '标签'], ['value', '日期'], ['note', '星期']];
+      case 'datetime': return [['value', '时间'], ['note', '日期 · 星期']];
+      case 'app': return [['name', '应用名'], ['title', '窗口标题']];
+      case 'slider': return [['label', '名称'], ['value', '数值']];
+      case 'lyric': return [['name', '歌名'], ['value', '作者'], ['lyric', '歌词'], ['trans', '译文']];
+      case 'label': return [['label', '文字']];
+      default: return [['label', '标题'], ['value', '数值']];
+    }
+  }
+
+  function cssFont(f) {
+    if (!f) return '';
+    let s = '';
+    if (f.size) s += `font-size:${Number(f.size)}px;`;
+    if (f.color) s += `color:${f.color};`;
+    if (f.opacity != null && f.opacity !== '') s += `opacity:${Math.max(0, Math.min(100, Number(f.opacity))) / 100};`;
+    if (f.bold) s += 'font-weight:700;';
+    if (f.italic) s += 'font-style:italic;';
+    return s;
+  }
+
+  // 本页全局字体（group = button / slider）打底，模块自己的字体覆盖同名项
+  function fontStyle(page, group, itemFonts, role) {
+    const grp = page && page.fonts && group ? page.fonts[group] : null;
+    const base = grp && role ? grp[role] : null;
+    const own = itemFonts ? itemFonts[role] : null;
+    if (!base && !own) return '';
+    const merged = {};
+    for (const src of [base, own]) {
+      if (!src) continue;
+      for (const k of ['size', 'color', 'opacity', 'bold', 'italic']) {
+        if (src[k] !== null && src[k] !== undefined && src[k] !== '') merged[k] = src[k];
+      }
+    }
+    return cssFont(merged);
+  }
+
+  const ALIGN_V = { t: 'flex-start', m: 'center', b: 'flex-end' };
+  const ALIGN_H = { l: 'flex-start', c: 'center', r: 'flex-end' };
+  function alignStyle(a) {
+    if (!a || a.length < 2) return '';
+    // a = 水平 + 垂直，例如 rb = 右下
+    const h = ALIGN_H[a[0]] || 'flex-start';
+    const v = ALIGN_V[a[1]] || 'flex-start';
+    return `justify-content:${v};align-items:${h};text-align:${a[0] === 'l' ? 'left' : a[0] === 'r' ? 'right' : 'center'};`;
+  }
+
+
   // ---------------- 状态页 ----------------
 
   // ---------------- 状态页：按模块网格渲染 ----------------
 
   const WIDGET_NAMES = {
-    clock: '时间', date: '日期', app: '前台应用', cpu: 'CPU', mem: '内存',
-    gpu: 'GPU', cputemp: 'CPU 温度', gputemp: 'GPU 温度', fps: '帧率', hz: '刷新率', label: '文字'
+    clock: '时间', date: '日期', datetime: '时间日期', app: '前台应用', cpu: 'CPU', mem: '内存',
+    gpu: 'GPU', cputemp: 'CPU 温度', gputemp: 'GPU 温度', fps: '帧率', hz: '刷新率', label: '文字',
+    slider: '拖动条', lyric: '正在播放'
   };
 
   // 用实测尺寸给每个模块定字号（容器查询在某些布局下取值不稳）
@@ -364,69 +553,203 @@
     }
   }
 
-  window.addEventListener('resize', () => setTimeout(sizeWidgets, 80));
+  window.addEventListener('resize', () => setTimeout(() => {
+    sizeWidgets();
+    // 宽度变了要重新量一次，决定还滚不滚
+    const p = currentPage();
+    if (p && Array.isArray(p.widgets)) {
+      for (const w of p.widgets) {
+        if (w.kind !== 'lyric') continue;
+        const el = $('grid').querySelector(`.widget[data-wid="${w.id}"]`);
+        if (el) applyMarquee(el, true);
+      }
+    }
+  }, 120));
+
+  // 兜底：WebSocket 静默断流时（手机休眠、路由器清空闲连接），服务端每秒推送就停了，
+  // 界面会停在最后一帧、只有自己操作才动。超过 4 秒没收到 stats 就主动拉一次。
+  async function pollStats() {
+    try {
+      const r = await api('/api/stats');
+      if (!r.ok) return;
+      state.stats = await r.json();
+      lastStatsAt = Date.now();
+      updateWidgets();
+      // 能拿到 HTTP 说明网络是通的，但 WebSocket 已经悄悄断了（手机休眠后常见）→ 重连
+      if (!ws || ws.readyState >= 2) { connecting = false; connect(); }
+    } catch { }
+  }
+  setInterval(() => {
+    if (document.hidden) return;
+    if (Date.now() - lastStatsAt > 4000) pollStats();
+  }, 3000);
+
+  // 拖动条只更新数值（不重建 DOM）
+  function updateSlider(el, w, s) {
+    const target = w.target || 'volume';
+    const isProg = target === 'progress';
+    const dur = isProg ? (Number(s.mediaDurMs) || 0) : 0;
+    const pos = isProg ? (Number(s.mediaPosMs) || 0) : 0;
+    const ok = isProg ? dur > 0 : s.volume != null;
+    const pct = isProg
+      ? (ok ? Math.round(Math.min(100, Math.max(0, pos / dur * 100))) : 0)
+      : (ok ? Math.round(s.volume) : 0);
+
+    el.classList.toggle('disabled', !ok);
+    // 手指正在这条上拖时先别抢；但拖动状态超过 10 秒还没结束（事件丢了/被系统收走）就不算数
+    if (sliderDrag && sliderDrag.el === el) {
+      if (Date.now() - (sliderDrag.t0 || 0) < 10000) return;
+      sliderDrag = null;
+      el.classList.remove('pressed');
+    }
+
+    const fill = el.querySelector('.wfill');
+    if (fill) fill.style.setProperty('--pct', pct + '%');
+    const sv = el.querySelector('.sv');
+    if (sv) sv.textContent = isProg ? (ok ? fmtTime(pos) : '—') : (ok ? pct + '%' : '—');
+    const lbl = el.querySelector('.wslbody .wl > span:first-child');
+    if (lbl) lbl.textContent = isProg ? '播放进度' : '系统音量';
+  }
+
+  // 毫秒 → m:ss / h:mm:ss
+  function fmtTime(ms) {
+    const t = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+    const p2 = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${p2(m)}:${p2(sec)}` : `${m}:${p2(sec)}`;
+  }
 
   function widgetName(w) {
     return w.title || WIDGET_NAMES[w.kind] || '';
   }
 
-  function widgetHtml(w, s, now) {
+  function widgetHtml(w, s, now, page) {
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
+    const fs = (role) => fontStyle(page, w.kind === 'slider' ? 'slider' : 'widget', w.fonts, role);
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const week = '周' + '日一二三四五六'[now.getDay()];
+
     switch (w.kind) {
       case 'clock':
-        return `<div class="wv">${hh}:${mm}</div>`;
+        return `<div class="wv" style="${fs('value')}">${hh}:${mm}</div>`;
 
-      case 'date': {
-        const d = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const wd = '日一二三四五六'[now.getDay()];
-        return `<div class="wl">${escapeHtml(widgetName(w))}</div>
-                <div class="wv">${d}</div>
-                <div class="wn">周${wd}</div>`;
-      }
+      case 'date':
+        return `<div class="wl" style="${fs('label')}">${escapeHtml(widgetName(w))}</div>
+                <div class="wv" style="${fs('value')}">${dateStr}</div>
+                <div class="wn" style="${fs('note')}">${week}</div>`;
+
+      case 'datetime':
+        return `<div class="wv" style="${fs('value')}">${hh}:${mm}</div>
+                <div class="wn" style="${fs('note')}">${dateStr} · ${week}</div>`;
 
       case 'app': {
         const name = s.app || state.activeApp || '';
         return `<div class="wi">🖥️</div>
-                <div class="wab"><b>${escapeHtml(name || '未检测到')}</b>
-                <i>${escapeHtml(s.title || '当前前台窗口')}</i></div>`;
+                <div class="wab"><b style="${fs('name')}">${escapeHtml(name || '未检测到')}</b>
+                <i style="${fs('title')}">${escapeHtml(s.title || '当前前台窗口')}</i></div>`;
       }
 
       case 'cpu':
-        return gaugeHtml(w, s.cpu, '%', '');
+        // 右上角显示当前主频（GHz，两位小数）；读不到主频就不显示，别留个「— GHz」
+        return gaugeHtml(w, s.cpu, '%', s.cpuClockMhz ? `${(s.cpuClockMhz / 1000).toFixed(2)} GHz` : '', fs);
 
       case 'mem':
         return gaugeHtml(w, s.memPct, '%',
-          s.memTotalMb ? `${fmt(s.memUsedMb)} / ${fmt(s.memTotalMb)} MB` : '');
+          s.memTotalMb ? `${fmt(s.memUsedMb)} / ${fmt(s.memTotalMb)} MB` : '', fs);
 
       case 'gpu':
+        // 显存按 GB 显示（两位小数）：4122 MB → 4.03 GB
         return gaugeHtml(w, s.gpu, '%',
-          s.gpuMemUsedMb ? `${fmt(s.gpuMemUsedMb)} MB 显存` : '');
+          s.gpuMemUsedMb ? `${(s.gpuMemUsedMb / 1024).toFixed(2)} GB 显存` : '', fs);
 
       case 'cputemp':
-        return gaugeHtml(w, s.cpuTemp, '°C', s.cpuTemp == null ? '需管理员' : '');
+        return gaugeHtml(w, s.cpuTemp, '°C', cpuTempNote(s), fs);
 
       case 'gputemp':
-        return gaugeHtml(w, s.gpuTemp, '°C', '');
+        return gaugeHtml(w, s.gpuTemp, '°C', '', fs);
 
       case 'fps':
-        return `<div class="wl"><span>${escapeHtml(widgetName(w))}</span><span>${s.hz ? '刷新 ' + s.hz + ' Hz' : ''}</span></div>
-                <div class="wv${s.fps == null ? ' none' : ''}">${s.fps == null ? '—' : Math.round(s.fps)}<small>FPS</small></div>`;
+        return `<div class="wl" style="${fs('label')}"><span>${escapeHtml(widgetName(w))}</span><span>${s.hz ? '刷新 ' + s.hz + ' Hz' : ''}</span></div>
+                <div class="wv${s.fps == null ? ' none' : ''}" style="${fs('value')}">${s.fps == null ? '—' : Math.round(s.fps)}<small>FPS</small></div>`;
 
       case 'hz':
-        return `<div class="wl">${escapeHtml(widgetName(w))}</div>
-                <div class="wv${s.hz == null ? ' none' : ''}">${s.hz == null ? '—' : s.hz}<small>Hz</small></div>`;
+        return `<div class="wl" style="${fs('label')}">${escapeHtml(widgetName(w))}</div>
+                <div class="wv${s.hz == null ? ' none' : ''}" style="${fs('value')}">${s.hz == null ? '—' : s.hz}<small>Hz</small></div>`;
+
+      // 正在播放：有歌词就「歌名+作者 / 当前这句」，没歌词就只显示标题
+      case 'lyric': {
+        const title = (s.mediaTitle || '').trim();
+        const artist = (s.mediaArtist || '').trim();
+        const hasLyric = !!(s.mediaHasLyrics && s.mediaLyric);
+        if (!title) {
+          return `<div class="wlv"><div class="wlt" style="${fs('name')}">当前没有播放</div></div>`;
+        }
+        const head = `<div class="wlt" style="${fs('name')}">${escapeHtml(title)}</div>` +
+          (artist ? `<div class="wla" style="${fs('value')}">${escapeHtml(artist)}</div>` : '');
+        if (!hasLyric) return `<div class="wlv">${head}</div>`;
+        // 同一句放两遍，超出宽度时用动画无缝循环滚动
+        const line = escapeHtml(s.mediaLyric);
+        const trans = (s.mediaLyricTrans || '').trim();
+        const transHtml = trans
+          ? `<div class="wlt2" style="${fs('trans')}">${escapeHtml(trans)}</div>`
+          : '';
+        return `<div class="wlv">${head}<div class="wll" style="${fs('lyric')}"><div class="wllt"><span>${line}</span><span aria-hidden="true">${line}</span></div></div>${transHtml}</div>`;
+      }
+
+      case 'slider': {
+        const isProg = (w.target || 'volume') === 'progress';
+        const dur = isProg ? (Number(s.mediaDurMs) || 0) : 0;
+        const pos = isProg ? (Number(s.mediaPosMs) || 0) : 0;
+        const ok = isProg ? dur > 0 : s.volume != null;
+        const pct = isProg
+          ? (ok ? Math.round(Math.min(100, Math.max(0, pos / dur * 100))) : 0)
+          : (ok ? Math.round(s.volume) : 0);
+        const head = isProg ? (ok ? fmtTime(pos) : '—') : (ok ? pct + '%' : '—');
+        const name = isProg ? '播放进度' : '系统音量';
+        return `<div class="wfill" style="--pct:${pct}%;background:${sliderGradient(w)};opacity:${sliderOpacity(w)}"></div>
+                <div class="wslbody">
+                  <div class="wl"><span style="${fs('label')}">${escapeHtml(name)}</span><span class="sv" style="${fs('value')}">${head}</span></div>
+                </div>`;
+      }
 
       default:
-        return `<div class="wlbl">${escapeHtml(w.text || w.title || '')}</div>`;
+        return `<div class="wlbl" style="${fs('label')}">${escapeHtml(w.text || w.title || '')}</div>`;
     }
   }
 
-  function gaugeHtml(w, value, unit, note) {
+  // 左色 → 右色，中间在 oklab 里插值，过渡段明度稳定、不发灰
+  function sliderGradient(w) {
+    const a = w.color || '#4b8dff';
+    const b = w.color2 || a;
+    const n = 9, stops = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), p = Math.round(t * 100), q = 100 - p;
+      const pos = p + '%';
+      if (i === 0) stops.push(`${a} 0%`);
+      else if (i === n - 1) stops.push(`${b} 100%`);
+      else stops.push(`color-mix(in oklab, ${a} ${q}%, ${b} ${p}%) ${pos}`);
+    }
+    return `linear-gradient(90deg, ${stops.join(', ')})`;
+  }
+
+  function sliderOpacity(w) {
+    const v = w.fillOpacity == null ? 100 : Number(w.fillOpacity);
+    return Math.max(0, Math.min(100, v)) / 100;
+  }
+  // CPU 温度拿不到时，告诉用户具体卡在哪一步
+  function cpuTempNote(s) {
+    if (s.cpuTemp != null) return '';
+    if (s.pawnIo === false || s.pawnio === false) return '需装 PawnIO 驱动';
+    if (s.admin === false) return '需管理员运行';
+    return '读不到（需管理员 + PawnIO）';
+  }
+
+  function gaugeHtml(w, value, unit, note, fs) {
     const val = value == null ? '—' : Math.round(value);
     const p = Math.max(0, Math.min(100, Number(value) || 0));
-    return `<div class="wl"><span>${escapeHtml(widgetName(w))}</span><span>${escapeHtml(note || '')}</span></div>
-            <div class="wv${value == null ? ' none' : ''}">${val}<small>${unit}</small></div>
+    return `<div class="wl" style="${fs ? fs('label') : ''}"><span>${escapeHtml(widgetName(w))}</span><span>${escapeHtml(note || '')}</span></div>
+            <div class="wv${value == null ? ' none' : ''}" style="${fs ? fs('value') : ''}">${val}<small>${unit}</small></div>
             <div class="wbar"><i style="width:${value == null ? 0 : p}%"></i></div>`;
   }
 
@@ -451,8 +774,8 @@
     const t = e.target;
     const rec = { x: e.clientX, y: e.clientY, t: Date.now(), lx: e.clientX, ly: e.clientY };
     if (!t || !t.closest) { swipeStart = rec; return; }
-    // 页签上按下是“拖动换页序”，弹窗里按下是输入，都不当成翻页手势
-    if (t.closest('.tab') || t.closest('#modal')) { swipeStart = null; return; }
+    // 页签上按下是“拖动换页序”，弹窗里按下是输入，拖动条上按下是调数值，都不当成翻页手势
+    if (t.closest('.tab') || t.closest('#modal') || t.closest('.widget.k-slider')) { swipeStart = null; return; }
     swipeStart = rec;
   }, { passive: true, capture: true });
 
@@ -498,26 +821,114 @@
 
   $('grid').addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // 拖动条整块都是滑条：不建 press、不参与长按拖动排序
+    const sl = e.target.closest && e.target.closest('.widget.k-slider');
+    if (sl) { startSlider(sl, e); return; }
     const el = e.target.closest('.tile');
     if (!el || el.classList.contains('empty')) return;
 
-    press = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, moved: false };
+    const page = currentPage();
+    const b = page && Array.isArray(page.buttons) ? page.buttons.find((x) => x.id === el.dataset.id) : null;
+    const holdBtn = !!(b && b.action && b.action.type === 'hotkey' && b.action.hold);
+
+    press = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, moved: false, hold: holdBtn, pageId: page && page.id };
     el.classList.add('pressed');
+
+    // 「按住不放」的按钮：手指一落下就发 keydown，抬手再发 keyup
+    if (holdBtn) {
+      vibrate(8);
+      send({ type: 'press', pageId: page.id, buttonId: el.dataset.id, phase: 'down' });
+    }
 
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
-      if (press && !press.moved) startDrag(press.el, press.x, press.y);
+      if (press && !press.moved && !press.hold) startDrag(press.el, press.x, press.y);
     }, 520);
   }, { passive: true });
 
+  // ---------------- 拖动条：整块按住左右拖 ----------------
+
+  function startSlider(el, e) {
+    const page = currentPage();
+    let w = page && (page.widgets || []).find((x) => x.id === el.dataset.wid);
+    if (!w) {
+      // 老配置里模块可能没有 id：退回按“同页第几个 widget”匹配，别让滑块变成死块
+      const all = Array.prototype.filter.call(
+        $('grid').children, (n) => n.classList && n.classList.contains('widget'));
+      const idx = all.indexOf(el);
+      if (idx >= 0 && page && Array.isArray(page.widgets)) w = page.widgets[idx];
+      dbg('slider: fallback by index=' + idx + ' -> ' + (w ? w.kind : 'null'));
+    }
+    if (!w) { dbg('slider: no widget for wid=' + el.dataset.wid); return; }
+    const s = state.stats || {};
+    const target = w.target || 'volume';
+    const dur = target === 'progress' ? (Number(s.mediaDurMs) || 0) : 0;
+    const usable = target === 'progress' ? dur > 0 : s.volume != null;
+    if (!usable) { dbg('slider: not usable target=' + target + ' volume=' + s.volume + ' dur=' + dur); return; }
+
+    sliderDrag = {
+      el, w, target, dur,
+      t0: Date.now(),
+      rect: el.getBoundingClientRect(),
+      lastSent: 0, pct: null
+    };
+    el.classList.add('pressed');
+    dbg('slider: start target=' + target + ' w=' + el.getBoundingClientRect().width.toFixed(0));
+    sliderTo(e.clientX, true);
+  }
+
+  // 客户端诊断：把拖动条相关事件丢给服务端日志（/api/debug 可读）
+  function dbg(msg) {
+    try { send({ type: 'debug', msg: String(msg) }); } catch { }
+  }
+
+  function sliderTo(clientX, force) {
+    const d = sliderDrag;
+    if (!d) return;
+    const pct = Math.max(0, Math.min(100, (clientX - d.rect.left) / Math.max(1, d.rect.width) * 100));
+    d.pct = pct;
+
+    const fill = d.el.querySelector('.wfill');
+    if (fill) fill.style.setProperty('--pct', pct.toFixed(1) + '%');
+    const sv = d.el.querySelector('.sv');
+    if (sv) sv.textContent = d.target === 'progress' ? fmtTime(d.dur * pct / 100) : Math.round(pct) + '%';
+
+    const now = Date.now();
+    if (force || now - d.lastSent > 90) {
+      d.lastSent = now;
+      sendSlider(d, pct);
+    }
+  }
+
+  function sendSlider(d, pct) {
+    let ok;
+    if (d.target === 'progress') ok = send({ type: 'setpos', value: pct });
+    else ok = send({ type: 'setvol', value: Math.round(pct) });
+    if (!ok) dbg('slider: send failed pct=' + Math.round(pct));
+  }
+
+  function endSlider() {
+    const d = sliderDrag;
+    sliderDrag = null;
+    if (!d) return;
+    d.el.classList.remove('pressed');
+    if (d.pct != null) sendSlider(d, d.pct);
+  }
+
   window.addEventListener('pointermove', (e) => {
     if (swipeStart) { swipeStart.lx = e.clientX; swipeStart.ly = e.clientY; }
+    if (sliderDrag) { sliderTo(e.clientX, false); return; }
     if (!press) return;
     const dx = e.clientX - press.x, dy = e.clientY - press.y;
     if (!press.moved && Math.hypot(dx, dy) > 12) {
       press.moved = true;
       clearTimeout(holdTimer);
       press.el.classList.remove('pressed');
+      // 按住不放的按钮被拖走：立刻松键，免得键卡住
+      if (press.hold) {
+        press.hold = false;
+        send({ type: 'press', pageId: press.pageId, buttonId: press.id, phase: 'up' });
+      }
     }
     // 手指滑出按钮就取消“按下”的高亮，滑回来再亮起来——松手时只有还按在原按钮上才算数
     if (!press.moved && !drag) {
@@ -531,6 +942,7 @@
   function onRelease(e, canceled) {
     clearTimeout(holdTimer);
 
+    if (sliderDrag) { endSlider(); return; }
     if (drag) { endDrag(); return; }
 
     const p = press;
@@ -539,7 +951,11 @@
 
     if (p) {
       p.el.classList.remove('pressed');
-      if (!canceled && !p.moved) {
+      if (p.hold) {
+        // 松手（或被取消）就抬键，这一按就算完成，不再走 fireButton
+        p.hold = false;
+        send({ type: 'press', pageId: p.pageId, buttonId: p.id, phase: 'up' });
+      } else if (!canceled && !p.moved) {
         // 松手时必须还在同一个按钮上：位置换了（滑出去）就什么都不做
         const under = tileAt(e.clientX, e.clientY);
         const up = e.target && e.target.closest ? e.target.closest('.tile') : null;
@@ -559,9 +975,17 @@
   // 手势被系统打断（来电、通知、浏览器接管滚动）时，也别丢掉这次滑动
   window.addEventListener('pointercancel', (e) => onRelease(e, true));
 
+  // ---------------- 拖动条（整块滑条） ----------------
+
+  let sliderDrag = null;
+
+  window.addEventListener('pointerup', (e) => {
+    if (sliderDrag) { endSlider(); return; }
+  });
+
   // 长按不该弹出系统菜单/选中文字
   document.addEventListener('contextmenu', (e) => {
-    if (e.target.closest && e.target.closest('.tile, .tab')) e.preventDefault();
+    if (e.target.closest && e.target.closest('.tile, .tab, .widget.k-slider')) e.preventDefault();
   });
 
   function fireButton(id, el) {
@@ -752,12 +1176,21 @@
   // ---------------- WebSocket ----------------
 
   function send(obj) {
-    if (!ws || ws.readyState !== 1) { toast('还没连上电脑', 'err'); return false; }
+    if (!ws || ws.readyState !== 1) {
+      toast('还没连上电脑', 'err');
+      connecting = false;
+      connect();
+      return false;
+    }
     ws.send(JSON.stringify(obj));
     return true;
   }
 
+  let connecting = false;
+
   function connect() {
+    if (connecting) return;
+    connecting = true;
     if (!token && state.cfg && state.cfg.token === '') {
       // 无令牌模式也走 ws，不带 t
     }
@@ -766,11 +1199,14 @@
     ws = new WebSocket(`${proto}://${location.host}/ws${q}`);
 
     ws.onopen = () => {
+      connecting = false;
       retry = 0;
       state.connected = true;
       $('dot').classList.add('on');
       $('cover').classList.remove('show');
       render();
+      // 每次连上电脑都查一次手机电量（只有安卓壳里才有 ControlHubNative）
+      setTimeout(() => maybeReportBattery(true), 300);
     };
 
     ws.onmessage = (ev) => {
@@ -780,6 +1216,7 @@
     };
 
     ws.onclose = (ev) => {
+      connecting = false;
       state.connected = false;
       $('dot').classList.remove('on');
       ws = null;
@@ -788,7 +1225,7 @@
       setTimeout(connect, wait);
     };
 
-    ws.onerror = () => { };
+    ws.onerror = () => { connecting = false; };
   }
 
   function handle(m) {
@@ -814,6 +1251,7 @@
           glassAlpha: m.glassAlpha != null ? m.glassAlpha : 60,
           glassBlur: m.glassBlur != null ? m.glassBlur : 50,
           glassOpacity: m.glassOpacity != null ? m.glassOpacity : null,
+          hidePressToast: !!m.hidePressToast,
           token: token,
           mappings: m.mappings || []
         };
@@ -840,7 +1278,24 @@
         break;
 
       case 'stats':
+        lastStatsAt = Date.now();
         state.stats = m.stats || null;
+        updateWidgets();
+        break;
+
+      case 'volume':
+        // 拖动条广播：别处改了音量（键盘/系统）也同步过来
+        if (!state.stats) state.stats = {};
+        if (m.value != null) state.stats.volume = m.value;
+        if (m.muted != null) state.stats.volumeMuted = m.muted;
+        updateWidgets();
+        break;
+
+      case 'media':
+        // 拖动进度后服务端回的真实位置
+        if (!state.stats) state.stats = {};
+        if (m.posMs != null) state.stats.mediaPosMs = m.posMs;
+        if (m.durMs != null) state.stats.mediaDurMs = m.durMs;
         updateWidgets();
         break;
 
@@ -850,7 +1305,8 @@
           background: m.background || '',
           glass: !!m.glass,
           glassAlpha: m.glassAlpha != null ? m.glassAlpha : state.cfg.glassAlpha,
-          glassBlur: m.glassBlur != null ? m.glassBlur : state.cfg.glassBlur
+          glassBlur: m.glassBlur != null ? m.glassBlur : state.cfg.glassBlur,
+          hidePressToast: !!m.hidePressToast
         });
         refreshConfig();
         break;
@@ -859,6 +1315,10 @@
         break;
 
       case 'toast':
+        // 设置里勾了「隐藏按键反馈」就只保留本机提示（还没连上电脑之类），
+        // 服务端推来的成功反馈不弹；失败类（level=err）仍然弹，免得按了没反应也不知道为什么。
+        // 输入文字的弹窗走的是单独的 modal，不受影响。
+        if (state.cfg && state.cfg.hidePressToast && (m.level || 'ok') !== 'err') break;
         toast(m.text || '', m.level || 'ok');
         break;
     }

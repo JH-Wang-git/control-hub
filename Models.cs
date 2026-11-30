@@ -25,6 +25,9 @@ public sealed class AppConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? GlassOpacity { get; set; }
 
+    /// <summary>隐藏「按下按钮后的反馈提示」（例如「记事本：已启动」）。只保留「还没连上电脑」这类状态提示。</summary>
+    public bool HidePressToast { get; set; }
+
     public int Port { get; set; } = 8080;
 
     /// <summary>前台程序不在映射表里时显示的页面。</summary>
@@ -72,6 +75,27 @@ public sealed class PageDef
     /// <summary>按钮/模块之间的列间距，像素。</summary>
     public double ColGap { get; set; } = 9;
 
+    /// <summary>按钮里图标与文字怎么排：top = 图标在上、文字在下（默认）；left = 图标在左、文字在右。</summary>
+    public string? Layout { get; set; }
+
+    /// <summary>这一页按钮的默认颜色；按钮自己没设颜色时用它。</summary>
+    public string? ButtonColor { get; set; }
+
+    /// <summary>这一页按钮的图标尺寸，像素；0 或 null 表示用默认尺寸（随屏幕自适应）。</summary>
+    public int? IconSize { get; set; }
+
+    /// <summary>
+    /// 按钮与状态条顶部高光的范围（厚度），像素；0 或 null 表示用默认的 1px 细线。
+    /// 调大就是一个柔和的顶部光晕。
+    /// </summary>
+    public int? Highlight { get; set; }
+
+    /// <summary>
+    /// 按钮与状态条顶部高光的强度（白色不透明度），0–100；null 表示默认的 22%。
+    /// 0 是有效值：等于把高光完全关掉。范围和高光分别由 Highlight / HighlightAlpha 控制。
+    /// </summary>
+    public int? HighlightAlpha { get; set; }
+
     /// <summary>深色 / 彩色主题，可选。</summary>
     public string? Accent { get; set; }
 
@@ -79,6 +103,28 @@ public sealed class PageDef
 
     /// <summary>状态页（Kind = "status"）的显示模块，按底盘网格摆放。</summary>
     public List<WidgetDef> Widgets { get; set; } = new();
+
+    /// <summary>
+    /// 本页全局字体：第一层键 button / slider，第二层是角色（label / sub / value），
+    /// 作用于本页所有按钮或拖动条。状态模块不受这里影响。
+    /// </summary>
+    public Dictionary<string, Dictionary<string, FontDef>>? Fonts { get; set; }
+}
+
+/// <summary>一段文字的字体设置，所有字段留空表示跟随上一级（本页全局 / 自动）。</summary>
+public sealed class FontDef
+{
+    /// <summary>字号，像素。</summary>
+    public double? Size { get; set; }
+
+    /// <summary>颜色，十六进制。</summary>
+    public string? Color { get; set; }
+
+    /// <summary>不透明度 0–100。</summary>
+    public double? Opacity { get; set; }
+
+    public bool? Bold { get; set; }
+    public bool? Italic { get; set; }
 }
 
 /// <summary>状态页上的一个显示模块，占底盘网格的一块矩形区域。</summary>
@@ -86,9 +132,12 @@ public sealed class WidgetDef
 {
     public string Id { get; set; } = "";
 
-    /// <summary>clock | date | app | cpu | mem | gpu | cputemp | gputemp | fps | hz | label</summary>
+    /// <summary>clock | date | app | cpu | mem | gpu | cputemp | gputemp | fps | hz | label | slider</summary>
     public string Kind { get; set; } = "label";
 
+
+    /// <summary>slider 专用：这个拖动条控制什么（volume = 系统音量，0-100）。</summary>
+    public string? Target { get; set; }
     public int Row { get; set; }
     public int Col { get; set; }
     public int RowSpan { get; set; } = 1;
@@ -102,6 +151,24 @@ public sealed class WidgetDef
 
     /// <summary>模块主色（十六进制），留空用默认。</summary>
     public string? Color { get; set; }
+
+    /// <summary>拖动条右端颜色（左端用 Color）；留空则与左端同色。</summary>
+    public string? Color2 { get; set; }
+
+    /// <summary>拖动条填充部分的遮盖不透明度 0–100，留空 = 100。</summary>
+    public double? FillOpacity { get; set; }
+
+    /// <summary>时间 / 日期类模块的文字排版：lt ct rt / lm cm rm / lb cb rb。</summary>
+    public string? Align { get; set; }
+
+    /// <summary>模块内各段文字的字体，键见前端 FONT_ROLES（label / value / note / name / title）。</summary>
+    public Dictionary<string, FontDef>? Fonts { get; set; }
+
+    /// <summary>
+    /// 底色是否用本页的「按钮颜色」：true = 总是用，false = 不用（用自身颜色或默认面板色），
+    /// 留空 = 自动（自己有颜色就用自己的，没有才用本页按钮颜色）。
+    /// </summary>
+    public bool? UsePageColor { get; set; }
 }
 
 public sealed class ButtonDef
@@ -124,13 +191,25 @@ public sealed class ButtonDef
     /// <summary>跨行数（默认 1）。</summary>
     public int RowSpan { get; set; } = 1;
 
+    /// <summary>勾选后按钮底色完全透明（只保留边框与文字，露出背景/毛玻璃）。</summary>
+    public bool Transparent { get; set; }
+
+    /// <summary>
+    /// 颜色是否用本页的「按钮颜色」：true = 总是用，false = 不用（用自身颜色或默认深色），
+    /// 留空 = 自动（自己有颜色就用自己的，没有才用本页按钮颜色）。
+    /// </summary>
+    public bool? UsePageColor { get; set; }
+
+    /// <summary>按钮内文字的字体：键 label（主文字）/ sub（副标题）。</summary>
+    public Dictionary<string, FontDef>? Fonts { get; set; }
+
     public ActionDef Action { get; set; } = new();
 }
 
 /// <summary>一个按钮按下后要做的事。</summary>
 public sealed class ActionDef
 {
-    /// <summary>none | app | open | text | hotkey | prompt | sequence</summary>
+    /// <summary>none | app | open | text | hotkey | letters | prompt | sequence</summary>
     public string Type { get; set; } = "none";
 
     /// <summary>app/open: 程序、文件或文件夹路径（可用 %USERPROFILE% 等环境变量）。</summary>
@@ -154,6 +233,21 @@ public sealed class ActionDef
 
     /// <summary>执行前的等待毫秒数，用于等窗口出现。</summary>
     public int DelayMs { get; set; }
+
+    /// <summary>hotkey: 按键按住的毫秒数（默认 50）。游戏按帧轮询，太短会丢键。</summary>
+    public int HoldMs { get; set; } = 50;
+
+    /// <summary>hotkey: true = 手指按下就按下键、抬手才抬键（游戏里持续移动/连续射击用）。</summary>
+    public bool Hold { get; set; }
+
+    /// <summary>letters: 打字母前先按住的特殊键（ctrl / shift / alt / win / tab），空 = 不按。</summary>
+    public string? Modifier { get; set; }
+
+    /// <summary>letters: 每敲完一个字母后等待多久再敲下一个（ms）。</summary>
+    public int GapMs { get; set; } = 12;
+
+    /// <summary>letters 的 Modifier 用法：hold = 打字母前先单独敲一下它；press = 全程按住，全部打完后松开。</summary>
+    public string? ModifierMode { get; set; }
 }
 
 public sealed class AppMap

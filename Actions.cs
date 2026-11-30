@@ -11,10 +11,13 @@ public static class Native
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint KEYEVENTF_UNICODE = 0x0004;
+    public const uint KEYEVENTF_SCANCODE = 0x0008;
+
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int nVirtKey);
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct MOUSEINPUT
-    {
+    public struct MOUSEINPUT    {
         public int dx, dy;
         public uint mouseData, dwFlags, time;
         public IntPtr dwExtraInfo;
@@ -52,6 +55,10 @@ public static class Native
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    /// <summary>虚拟键 → 扫描码（DirectInput 类游戏只认扫描码）。</summary>
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
@@ -115,7 +122,8 @@ public sealed class ActionRunner
             "app" => Launch(a.Path, a.Args),
             "open" => Open(a.Path),
             "text" => await TypeTextAsync(a.Text ?? "", a.Method ?? "type", ct),
-            "hotkey" => Hotkey(a.Keys ?? new List<string>()),
+            "hotkey" => Hotkey(a.Keys ?? new List<string>(), a.HoldMs),
+            "letters" => TapLetters(a.Text ?? "", a.HoldMs, a.GapMs, a.Modifier, a.ModifierMode),
             "sequence" => await RunSequenceAsync(a, ct),
             "none" => "ok (no action)",
             _ => throw new InvalidOperationException($"unknown action type '{a.Type}'")
@@ -202,51 +210,157 @@ public sealed class ActionRunner
         throw new ArgumentException($"不认识的按键: {token}");
     }
 
-    private string Hotkey(List<string> keysIn)
+    private string Hotkey(List<string> keysIn, int holdMs)
+    {
+        var tokens = SplitKeys(keysIn);
+        var vks = tokens.Select(Vk).Distinct().ToList();
+
+        var downSent = SendKeys(vks, false);
+        if (downSent < 0) return PermissionWarning(vks.Count);
+
+        // 按住一小会儿：游戏按帧轮询，按下/抬起贴在一起会被整帧漏掉
+        if (holdMs > 0) Thread.Sleep(Math.Clamp(holdMs, 0, 2000));
+
+        var upSent = SendKeys(vks, true);
+        if (upSent < 0) return PermissionWarning(vks.Count);
+
+        _log.LogInformation("hotkey {Keys} hold={Hold}ms", string.Join("+", tokens), holdMs);
+        return holdMs > 0 ? $"hotkey {string.Join("+", tokens)}（按住 {holdMs}ms）" : $"hotkey {string.Join("+", tokens)}";
+    }
+
+    /// <summary>
+    /// 模拟点击：把一串英文字母当成真实按键逐个敲进去（按下 → 按住 holdMs → 抬起），
+    /// 不走 Unicode 注入，所以游戏/全屏程序也能收到。非字母字符会被跳过。
+    /// </summary>
+    private string TapLetters(string text, int holdMs, int gapMs, string? modifier, string? modifierMode)
+    {
+        if (string.IsNullOrEmpty(text)) return "ok (empty text)";
+
+        int hold = Math.Clamp(holdMs <= 0 ? 50 : holdMs, 0, 2000);
+        int gap = Math.Clamp(gapMs < 0 ? 12 : gapMs, 0, 2000);
+        bool caps = (Native.GetKeyState(0x14) & 1) != 0;   // CapsLock 亮着时小写要按 Shift
+        int done = 0, skipped = 0;
+
+        ushort? modVk = null;
+        string modName = "";
+        if (!string.IsNullOrWhiteSpace(modifier))
+        {
+            modVk = Vk(modifier);
+            modName = modifier.Trim().ToLowerInvariant();
+        }
+        // press = 全程按住，打完再松；hold（默认）= 打字母前先单独敲一下这个键
+        bool modWholeWay = modVk != null && string.Equals(modifierMode, "press", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            if (modVk != null)
+            {
+                if (modWholeWay)
+                {
+                    SendKeys(new List<ushort> { modVk.Value }, false);
+                }
+                else
+                {
+                    // 先敲一下特殊键：按下 → 按住 hold 毫秒 → 抬起，再开始输入文本
+                    SendKeys(new List<ushort> { modVk.Value }, false);
+                    Thread.Sleep(hold);
+                    SendKeys(new List<ushort> { modVk.Value }, true);
+                    Thread.Sleep(gap);
+                }
+            }
+
+            foreach (char ch in text)
+            {
+                bool isUpper = ch >= 'A' && ch <= 'Z';
+                bool isLower = ch >= 'a' && ch <= 'z';
+                if (!isUpper && !isLower) { skipped++; continue; }
+
+                var vks = new List<ushort>(2);
+                if (isUpper != caps) vks.Add(0x10);            // Shift
+                vks.Add((ushort)char.ToUpperInvariant(ch));
+
+                if (SendKeys(vks, false) < 0) return PermissionWarning(vks.Count);
+                Thread.Sleep(hold);
+                SendKeys(vks, true);
+                done++;
+                Thread.Sleep(gap);
+            }
+        }
+        finally
+        {
+            if (modWholeWay) SendKeys(new List<ushort> { modVk!.Value }, true);
+        }
+
+        _log.LogInformation("letters '{Text}' sent={Done} skipped={Skipped} hold={Hold}ms gap={Gap}ms mod={Mod}/{Mode}",
+            text, done, skipped, hold, gap, modName, modWholeWay ? "press" : "tap");
+
+        var msg = $"模拟点击 {done} 个字母（每个按住 {hold}ms，间隔 {gap}ms）";
+        if (modVk != null) msg += $"，带 {modName}（{(modWholeWay ? "全程按住" : "先敲一下")}）";
+        if (skipped > 0) msg += $"，跳过 {skipped} 个非字母字符";
+        return msg;
+    }
+
+    /// <summary>按住不放：只发按下。返回 null 表示成功。</summary>
+    public string? KeyDown(List<string> keysIn)    {
+        var vks = SplitKeys(keysIn).Select(Vk).Distinct().ToList();
+        return SendKeys(vks, false) < 0 ? PermissionWarning(vks.Count) : null;
+    }
+
+    /// <summary>松开：只发抬起。返回 null 表示成功。</summary>
+    public string? KeyUp(List<string> keysIn)
+    {
+        var vks = SplitKeys(keysIn).Select(Vk).Distinct().ToList();
+        return SendKeys(vks, true) < 0 ? PermissionWarning(vks.Count) : null;
+    }
+
+    private static List<string> SplitKeys(List<string> keysIn)
     {
         if (keysIn.Count == 0) throw new ArgumentException("hotkey.keys 为空");
-
-        // 支持 "ctrl+shift+s" 这种写成单个字符串的形式
         var tokens = new List<string>();
         foreach (var k in keysIn)
         {
             if (k.Contains('+') && k.Length > 1) tokens.AddRange(k.Split('+', StringSplitOptions.RemoveEmptyEntries));
             else tokens.Add(k);
         }
-
-        var vks = tokens.Select(Vk).ToList();
-        var down = new List<Native.INPUT>();
-        var up = new List<Native.INPUT>();
-
-        foreach (var vk in vks)
-        {
-            if (!down.Any(i => i.U.ki.wVk == vk))
-                down.Add(KeyInput(vk, false));
-        }
-        for (int i = vks.Count - 1; i >= 0; i--)
-        {
-            if (!up.Any(x => x.U.ki.wVk == vks[i]))
-                up.Add(KeyInput(vks[i], true));
-        }
-
-        var all = down.Concat(up).ToArray();
-        uint sent = Native.SendInput((uint)all.Length, all, Native.InputSize);
-        if (sent != all.Length)
-            return $"WARN 只发送了 {sent}/{all.Length}，可能是目标窗口权限更高（管理员窗口），本程序需同样以管理员运行";
-
-        _log.LogInformation("hotkey {Keys}", string.Join("+", tokens));
-        return $"hotkey {string.Join("+", tokens)}";
+        return tokens;
     }
+
+    /// <summary>发一组按下或抬起，返回实际发送数；-1 表示一个都没发出去（权限不够）。</summary>
+    private static int SendKeys(List<ushort> vks, bool up)
+    {
+        var inputs = new List<Native.INPUT>(vks.Count);
+        if (up)
+        {
+            for (int i = vks.Count - 1; i >= 0; i--) inputs.Add(KeyInput(vks[i], true));
+        }
+        else
+        {
+            foreach (var vk in vks) inputs.Add(KeyInput(vk, false));
+        }
+
+        var arr = inputs.ToArray();
+        uint sent = Native.SendInput((uint)arr.Length, arr, Native.InputSize);
+        return sent == 0 ? -1 : (int)sent;
+    }
+
+    private static string PermissionWarning(int count) =>
+        $"WARN 按键被系统拦下（0/{count}），目标窗口权限更高；请以管理员身份运行 ControlHub";
 
     private static Native.INPUT KeyInput(ushort vk, bool keyUp)
     {
         bool extended = vk is 0x2E or 0x26 or 0x28 or 0x25 or 0x27 or 0x24 or 0x23 or 0x21 or 0x22 or 0x2D or 0x5B
             or 0xAD or 0xAE or 0xAF or 0xB0 or 0xB1 or 0xB2 or 0xB3;
-        var flags = (keyUp ? Native.KEYEVENTF_KEYUP : 0u) | (extended ? Native.KEYEVENTF_EXTENDEDKEY : 0u);
+
+        // 带扫描码一起发：老式 DirectInput 游戏只认扫描码，纯 VK 的注入事件会被忽略
+        ushort scan = (ushort)Native.MapVirtualKeyW(vk, 0);
+        var flags = Native.KEYEVENTF_SCANCODE
+                    | (keyUp ? Native.KEYEVENTF_KEYUP : 0u)
+                    | (extended ? Native.KEYEVENTF_EXTENDEDKEY : 0u);
+
         return new Native.INPUT
         {
             type = Native.INPUT_KEYBOARD,
-            U = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = 0, dwFlags = flags } }
+            U = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } }
         };
     }
 

@@ -3,6 +3,13 @@ bin/
 obj/
 dist/
 .nuget/
+/app/
+/app-new/
+/out/
+/devmedia/
+
+# Android 壳的中间产物（APK 保留在 android/out/）
+/android/build/
 
 # 本地配置（含访问令牌、你自己的页面/背景图，不要提交）
 config/

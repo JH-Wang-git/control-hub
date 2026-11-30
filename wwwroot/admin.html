@@ -97,8 +97,9 @@
   .wcell{border-radius:9px;border:1px dashed #26364c;background:#0c1520;min-height:46px}
   .wcell.hov{border-color:var(--accent);background:rgba(59,130,246,.12)}
   .witem{position:relative;border-radius:10px;border:1px solid #3b557a;background:linear-gradient(160deg,#1b2c41,#152131);
-    padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:2px;overflow:hidden;cursor:pointer;z-index:2}
-  .witem.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(59,130,246,.3)}
+    padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:2px;overflow:hidden;cursor:pointer;z-index:2;
+    box-shadow:inset 0 var(--hl,3px) calc(var(--hl,3px) * .6) rgb(255 255 255 / var(--hla, .35))}
+  .witem.sel{border-color:var(--accent);box-shadow:inset 0 var(--hl,3px) calc(var(--hl,3px) * .6) rgb(255 255 255 / var(--hla, .35)),0 0 0 2px rgba(59,130,246,.3)}
   .witem .wk{font-size:9.5px;color:#7f95b0;letter-spacing:.4px;text-transform:uppercase}
   .witem .wv{font-size:20px;font-weight:650;line-height:1.05;color:#eaf2f8}
   .witem .wv small{font-size:10px;color:#8ba0b8;margin-left:2px}
@@ -108,6 +109,9 @@
   .witem .wbicon{font-size:18px;line-height:1;margin-bottom:2px}
   .witem.wbtn .wv{font-size:14px;font-weight:600}
   .wgrid .witem .wx{z-index:3}
+.wgrid.left .witem.wbtn { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding-left: 10px; }
+.wgrid.left .witem.wbtn .wbicon { margin: 0; }
+.wgrid.left .witem.wbtn .wk { display: none; }
   .wmenu{position:fixed;z-index:99;min-width:168px;max-height:min(70vh,520px);overflow:auto;
     background:linear-gradient(160deg,#16233a,#101a2a);border:1px solid #3b557a;border-radius:12px;
     padding:6px;box-shadow:0 18px 40px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:2px}
@@ -122,7 +126,21 @@
     border:1px solid var(--line);flex:0 0 auto}
   .chk{display:flex;align-items:center;gap:7px;font-size:13px}
   .chk input{width:auto}
-</style>
+    table.keys{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px}
+    table.keys th{text-align:left;color:#7f93ad;font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line);font-size:11.5px}
+    table.keys td{padding:4px 6px;border-bottom:1px solid #1e2836;color:#c7d5e6;vertical-align:top}
+    table.keys tr:last-child td{border-bottom:none}
+    table.keys code{background:#0f1725;border:1px solid #24334a;border-radius:4px;padding:1px 5px;color:#8fd0ff;font-size:11.5px}
+  .frows{display:flex;flex-direction:column;gap:6px}
+  .frow{display:grid;grid-template-columns:64px 70px 34px 22px 58px 30px 30px;gap:6px;align-items:center;font-size:11.5px;color:#9fb3c8}
+  .frow .fn{color:#c7d5e5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .frow input[type=number]{width:100%;padding:4px 6px;font-size:12px;background:#0d1520;border:1px solid #1e2b3a;border-radius:6px;color:#dbe7f3}
+  .frow input[type=color]{width:32px;height:24px;padding:0;border:1px solid #1e2b3a;border-radius:6px;background:#0d1520}
+  .frow input[type=range]{width:100%;accent-color:#3b82f6}
+  .frow .fk{display:flex;align-items:center;gap:2px;justify-content:center;font-size:11px;color:#9fb3c8}
+  .align9{display:grid;grid-template-columns:repeat(3,26px);grid-auto-rows:26px;gap:4px}
+  .align9 .abtn{border:1px solid #22303f;background:#0d1520;border-radius:5px;cursor:pointer;padding:0}
+  .align9 .abtn.on{background:#1d4ed8;border-color:#3b82f6}</style>
 </head>
 <body>
 
@@ -166,6 +184,13 @@
         <span id="glassBlurVal" style="flex:0 0 40px;text-align:right;color:#93c5fd;font-variant-numeric:tabular-nums"></span>
       </div>
       <div class="hint" style="margin:-2px 0 9px">上面是全局默认值；每页可以单独覆盖（页面里「本页毛玻璃」）。模糊 0% 就是不模糊、直接透出背景图。</div>
+
+      <h2 style="margin-top:14px">手机端提示</h2>
+      <label class="chk" style="margin-bottom:4px" title="勾选后，手机上按按钮不再弹「记事本：已启动」这类反馈；输入文字的弹窗不受影响">
+        <input type="checkbox" id="hidePressToast"> 隐藏按下按钮后的反馈弹窗
+      </label>
+      <div class="hint" style="margin:0 0 9px">全局生效（所有页面）。只保留「还没连上电脑」这类状态提示；「输入文字 / 弹窗输入」的输入框照常弹出。</div>
+
       <div class="hint" style="margin:0 0 5px">↓ 这是<b>默认</b>背景图：所有没有单独设背景的页面都用它。想让某一页不一样，去中间那一页的「本页背景」。</div>
       <div class="thumb" id="bgThumb" title="默认背景图（所有页面，除非该页单独设置）"></div>
       <div class="mini">
@@ -180,6 +205,34 @@
         <span style="font-size:11.5px;color:#6b7f99">改完点右上角保存</span>
         <button class="btn sm" id="tokenRandom">随机一个</button>
       </div>
+
+      <details id="keyRef" style="margin-top:16px">
+        <summary style="cursor:pointer;font-size:13px;color:#9fb3cc;font-weight:600">常用按键对照表</summary>
+        <div class="hint" style="margin:8px 0">在按钮的「快捷键」里填左边的代码，大小写都行；也可以写 <code>ctrl+shift+s</code> 这种组合。</div>
+        <table class="keys">
+          <thead><tr><th>按键</th><th>代码</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>播放 / 暂停</td><td><code>mediaplaypause</code></td><td>系统多媒体键（0xB3），后台播放器也认</td></tr>
+            <tr><td>停止</td><td><code>mediastop</code></td><td>0xB2</td></tr>
+            <tr><td>上一首</td><td><code>mediaprevioustrack</code></td><td>0xB1</td></tr>
+            <tr><td>下一首</td><td><code>medianexttrack</code></td><td>0xB0</td></tr>
+            <tr><td>音量 +</td><td><code>volumeup</code></td><td>0xAF</td></tr>
+            <tr><td>音量 −</td><td><code>volumedown</code></td><td>0xAE</td></tr>
+            <tr><td>静音</td><td><code>volumemute</code></td><td>0xAD</td></tr>
+            <tr><td>空格</td><td><code>space</code></td><td>0x20，只发给当前有焦点的窗口</td></tr>
+            <tr><td>回车</td><td><code>enter</code></td><td>0x0D</td></tr>
+            <tr><td>Esc</td><td><code>esc</code></td><td>0x1B</td></tr>
+            <tr><td>Tab</td><td><code>tab</code></td><td>0x09</td></tr>
+            <tr><td>退格</td><td><code>backspace</code></td><td>0x08</td></tr>
+            <tr><td>Delete</td><td><code>delete</code></td><td>0x2E</td></tr>
+            <tr><td>Win</td><td><code>win</code></td><td>0x5B</td></tr>
+            <tr><td>PrintScreen</td><td><code>printscreen</code></td><td>0x2C</td></tr>
+            <tr><td>方向键</td><td><code>up</code> <code>down</code> <code>left</code> <code>right</code></td><td>0x26 / 0x28 / 0x25 / 0x27</td></tr>
+            <tr><td>功能键</td><td><code>f1</code> … <code>f24</code></td><td>F1–F24</td></tr>
+            <tr><td>字母 / 数字</td><td><code>a</code> … <code>z</code>、<code>0</code> … <code>9</code></td><td>直接写字符</td></tr>
+          </tbody>
+        </table>
+      </details>
     </div>
   </div>
 
@@ -202,32 +255,81 @@
         <input id="pageColGap" type="number" min="0" max="60" step="1" style="flex:0 0 62px">
       </div>
 
-      <div class="row" style="margin-bottom:4px">
-        <label style="flex:0 0 62px">本页背景</label>
-        <div class="thumb" id="pageBgThumb" style="flex:0 0 66px;height:42px;margin:0"></div>
-        <button class="btn sm" id="pageBgUpload">设置…</button>
-        <button class="btn sm danger" id="pageBgClear">清除</button>
-        <button class="btn sm" id="pageBgGlobal" title="清掉这一页自己的背景，改用全局背景">用全局</button>
-        <span class="hint" style="margin:0 0 0 4px;flex:1 1 auto">这一页自己的背景优先；清掉才用「全局外观」里的默认背景。</span>
-        <input type="file" id="pageBgFile" accept="image/*" hidden>
-      </div>
-      <div class="hint" id="pageBgState" style="margin:0 0 10px 62px"></div>
-      <div class="row" style="margin-bottom:6px">
-        <label style="flex:0 0 auto">本页毛玻璃</label>
-        <select id="pageGlass" style="flex:0 0 108px">
-          <option value="">跟随全局</option>
-          <option value="1">开</option>
-          <option value="0">关</option>
-        </select>
-        <label style="flex:0 0 auto" title="0 = 颜色实心，100 = 颜色全透明">颜色透明度</label>
-        <input id="pageGlassAlpha" type="range" min="0" max="100" step="5" style="flex:1 1 90px;accent-color:#3b82f6">
-        <span id="pageGlassAlphaVal" style="flex:0 0 52px;text-align:right;color:#93c5fd;font-variant-numeric:tabular-nums"></span>
-      </div>
-      <div class="row" style="margin-bottom:12px">
-        <label style="flex:0 0 auto" title="0 = 完全不模糊">模糊程度</label>
-        <input id="pageGlassBlur" type="range" min="0" max="100" step="5" style="flex:1 1 110px;accent-color:#3b82f6">
-        <span id="pageGlassBlurVal" style="flex:0 0 52px;text-align:right;color:#93c5fd;font-variant-numeric:tabular-nums"></span>
-      </div>
+      <details id="pageGlobals" style="border:1px solid #1b2735;border-radius:10px;padding:9px 10px;margin-bottom:12px;background:#0b1219">
+        <summary style="cursor:pointer;font-size:12px;color:#93c5fd">本页面全局设置（排列 / 图标 / 背景 / 毛玻璃 / 字体）</summary>
+
+        <div class="hint" style="margin:9px 0 6px">这一页所有按钮的排列、图标大小与默认颜色</div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">按钮排列</label>
+          <select id="pageLayout" style="flex:0 0 auto;width:190px">
+            <option value="top">图标在上，文字在下</option>
+            <option value="left">图标在左，文字在右</option>
+          </select>
+        </div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">图标尺寸</label>
+          <input id="pageIconSize" type="number" min="0" max="200" step="1" placeholder="默认" style="flex:0 0 84px" title="图标大小（像素）。留空或 0 = 随屏幕自适应">
+          <span class="hint" style="margin:0">像素；留空或 0 = 随屏幕自适应</span>
+        </div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">高光范围</label>
+          <input id="pageHighlight" type="number" min="0" max="40" step="1" placeholder="默认" style="flex:0 0 84px" title="按钮与状态条顶部高光的厚度（像素）。留空或 0 = 默认的 3px 柔光；调大变成更厚的光晕">
+          <span class="hint" style="margin:0">像素；按钮/状态条顶部高光的厚度，留空 = 3px 柔光</span>
+        </div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">高光强度</label>
+          <input id="pageHighlightAlpha" type="number" min="0" max="100" step="1" placeholder="默认" style="flex:0 0 84px" title="顶部高光的亮度（白色不透明度）。留空 = 默认 35%；0 = 完全不要高光；100 = 纯白">
+          <span class="hint" style="margin:0">百分比；留空 = 默认 35%，0 = 不要高光</span>
+        </div>
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">按钮颜色</label>
+          <input id="pageColor" type="color" style="flex:0 0 46px;width:46px;height:30px;padding:0;border-radius:8px">
+          <button class="btn sm" id="pageColorDefault" title="清掉本页默认颜色，按钮回到各自的颜色">默认</button>
+          <span class="hint" style="margin:0;flex:1 1 100%">本页所有没单独设颜色的按钮都用它</span>
+        </div>
+
+        <div class="hint" style="margin:10px 0 6px">这一页自己的背景</div>
+        <div class="row" style="margin-bottom:4px">
+          <label style="flex:0 0 62px">本页背景</label>
+          <div class="thumb" id="pageBgThumb" style="flex:0 0 66px;height:42px;margin:0"></div>
+          <button class="btn sm" id="pageBgUpload">设置…</button>
+          <button class="btn sm danger" id="pageBgClear">清除</button>
+          <button class="btn sm" id="pageBgGlobal" title="清掉这一页自己的背景，改用全局背景">用全局</button>
+          <input type="file" id="pageBgFile" accept="image/*" hidden>
+        </div>
+        <div class="hint" id="pageBgState" style="margin:0 0 4px 62px"></div>
+        <div class="hint" style="margin:0 0 8px 62px">这一页自己的背景优先；清掉才用「全局外观」里的默认背景。</div>
+
+        <div class="hint" style="margin:10px 0 6px">这一页的毛玻璃（覆盖「全局外观」）</div>
+        <div class="row" style="margin-bottom:6px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px">本页毛玻璃</label>
+          <select id="pageGlass" style="flex:0 0 108px">
+            <option value="">跟随全局</option>
+            <option value="1">开</option>
+            <option value="0">关</option>
+          </select>
+          <label style="flex:0 0 auto" title="0 = 颜色实心，100 = 颜色全透明">颜色透明度</label>
+          <input id="pageGlassAlpha" type="range" min="0" max="100" step="5" style="flex:1 1 90px;accent-color:#3b82f6">
+          <span id="pageGlassAlphaVal" style="flex:0 0 52px;text-align:right;color:#93c5fd;font-variant-numeric:tabular-nums"></span>
+        </div>
+        <div class="row" style="margin-bottom:10px;flex-wrap:wrap;row-gap:8px">
+          <label style="flex:0 0 62px" title="0 = 完全不模糊">模糊程度</label>
+          <input id="pageGlassBlur" type="range" min="0" max="100" step="5" style="flex:1 1 110px;accent-color:#3b82f6">
+          <span id="pageGlassBlurVal" style="flex:0 0 52px;text-align:right;color:#93c5fd;font-variant-numeric:tabular-nums"></span>
+        </div>
+
+        <div class="hint" style="margin:10px 0 6px">这一页按钮与拖动条的文字；单个块里还能再单独覆盖，状态模块不受这里影响</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <div style="flex:1 1 320px">
+            <div style="font-size:11.5px;color:#7f93a8;margin:0 0 5px">按钮文字</div>
+            <div class="frows" id="pgFontButton"></div>
+          </div>
+          <div style="flex:1 1 320px">
+            <div style="font-size:11.5px;color:#7f93a8;margin:0 0 5px">拖动条文字</div>
+            <div class="frows" id="pgFontSlider"></div>
+          </div>
+        </div>
+      </details>
       <div class="gridbox"><div class="grid" id="grid"></div><div class="wgrid" id="wgrid"></div></div>
       <div class="hint" id="gridHint" style="margin:10px 0 0">点格子编辑按钮；点左上角 × 删除按钮。</div>
       <div class="row" id="wAddRow" style="display:none;margin-top:9px">
@@ -328,11 +430,38 @@
     return Math.max(0, Math.min(100, Math.round(n)));
   };
 
+  // 从 .exe 里取图标：服务端存成 png，返回 /uploads/xxx.png
+  async function fetchIcon(b, a, force) {
+    const path = (a.path || '').trim();
+    if (!/\.exe$/i.test(path)) {
+      if (force) log('只会读取 .exe 的图标，先填一个 exe 路径', 'err');
+      return;
+    }
+    if (!force && b.iconImage && b.iconFromPath === path) return;
+    try {
+      const r = await api('/api/icon', { method: 'POST', body: JSON.stringify({ path }) });
+      if (!r.ok) { if (force) log('读取图标失败：' + (await r.text()), 'err'); return; }
+      const j = await r.json();
+      b.iconImage = j.url;
+      b.iconFromPath = path;
+      renderAll();
+      if (force) log('图标已读取');
+    } catch (e) {
+      if (force) log('读取图标失败：' + e, 'err');
+    }
+  }
+
+  async function maybeFetchIcon(b, a, v) {
+    if (!/\.exe$/i.test((v || '').trim())) return;
+    fetchIcon(b, a, false);
+  }
+
   async function load() {
     const r = await api('/api/config');
     if (!r.ok) { log('载入失败：' + r.status + '（令牌不对？）', 'err'); return; }
     cfg = await r.json();
     cfg.glass = !!cfg.glass;
+    cfg.hidePressToast = !!cfg.hidePressToast;
     cfg.glassAlpha = clampOp(cfg.glassAlpha, 60);
     cfg.glassBlur = clampOp(cfg.glassBlur, 50);
     if (cfg.background == null) cfg.background = '';
@@ -349,18 +478,38 @@
       if (p.glass !== true && p.glass !== false) p.glass = null;
       p.glassAlpha = (p.glassAlpha == null) ? null : clampOp(p.glassAlpha, 60);
       p.glassBlur = (p.glassBlur == null) ? null : clampOp(p.glassBlur, 50);
+      if (p.layout !== 'left' && p.layout !== 'top') p.layout = 'top';
+      if (!(p.iconSize > 0)) delete p.iconSize; else p.iconSize = Math.min(200, Math.round(p.iconSize));
+      if (!(p.highlight > 0)) delete p.highlight; else p.highlight = Math.min(40, Math.round(p.highlight));
+      if (!(p.highlightAlpha >= 0)) delete p.highlightAlpha; else p.highlightAlpha = Math.min(100, Math.round(p.highlightAlpha));
+      if (p.buttonColor == null) p.buttonColor = '';
     }
     selPage = 0;
     selCell = null;
     selWidget = null;
     renderAll();
     log('已载入 ' + cfg.pages.length + ' 个页面');
+    // 调试/深链接：admin.html#sel=<块id> 直接选中那个按钮或模块
+    const m = /#sel=([A-Za-z0-9_-]+)/.exec(location.hash || '');
+    if (m) {
+      for (let i = 0; i < cfg.pages.length; i++) {
+        const p = cfg.pages[i];
+        const w = (p.widgets || []).find(x => x.id === m[1]);
+        const b = (p.buttons || []).find(x => x.id === m[1]);
+        if (w || b) {
+          selPage = i; selWidget = w || null; selCell = b ? { row: b.row, col: b.col } : null;
+          renderAll();
+          break;
+        }
+      }
+    }
   }
 
   async function save() {
     if (!cfg) return;
     cfg.glassAlpha = clampOp(cfg.glassAlpha, 60);
     cfg.glassBlur = clampOp(cfg.glassBlur, 50);
+    cfg.hidePressToast = !!cfg.hidePressToast;
     // 清掉界面上临时生成的空 id
     for (const p of cfg.pages) {
       if (!p.id) p.id = 'page' + Math.random().toString(36).slice(2, 8);
@@ -373,8 +522,19 @@
       if (p.glassBlur == null) delete p.glassBlur;
       else p.glassBlur = clampOp(p.glassBlur, 50);
       if (p.glass !== true && p.glass !== false) delete p.glass;
-      for (const b of p.buttons) if (!b.id) b.id = 'btn' + Math.random().toString(36).slice(2, 8);
-      for (const w of p.widgets) if (!w.id) w.id = 'w' + Math.random().toString(36).slice(2, 8);
+      if (p.layout !== 'left') delete p.layout; else p.layout = 'left';
+      if (!(p.iconSize > 0)) delete p.iconSize; else p.iconSize = Math.min(200, Math.round(p.iconSize));
+      if (!(p.highlight > 0)) delete p.highlight; else p.highlight = Math.min(40, Math.round(p.highlight));
+      if (!(p.highlightAlpha >= 0)) delete p.highlightAlpha; else p.highlightAlpha = Math.min(100, Math.round(p.highlightAlpha));
+      if (!p.buttonColor) delete p.buttonColor;
+      for (const b of p.buttons) {
+        if (!b.id) b.id = 'btn' + Math.random().toString(36).slice(2, 8);
+        if (b.usePageColor !== true && b.usePageColor !== false) delete b.usePageColor;
+      }
+      for (const w of p.widgets) {
+        if (!w.id) w.id = 'w' + Math.random().toString(36).slice(2, 8);
+        if (w.usePageColor !== true && w.usePageColor !== false) delete w.usePageColor;
+      }
     }
     const r = await api('/api/config', { method: 'PUT', body: JSON.stringify(cfg) });
     if (!r.ok) { log('保存失败：' + (await r.text()), 'err'); return; }
@@ -393,6 +553,13 @@
 
   // ---------------- 渲染 ----------------
   const curPage = () => cfg.pages[selPage];
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      save();
+    }
+  });
 
   function renderAll() {
     renderPages();
@@ -413,6 +580,7 @@
     $('glassAlphaVal').textContent = ($('glassAlpha').value) + '%';
     $('glassBlur').value = cfg.glassBlur ?? 50;
     $('glassBlurVal').textContent = ($('glassBlur').value) + '%';
+    $('hidePressToast').checked = !!cfg.hidePressToast;
     $('tokenInput').value = cfg.token || '';
     const bg = cfg.background || '';
     const th = $('bgThumb');
@@ -479,6 +647,88 @@
     });
   }
 
+  // ---------------- 字体编辑 ----------------
+  const FROLE = {
+    button: [['label', '主文字'], ['sub', '副标题']],
+    slider: [['label', '名称'], ['value', '数值']]
+  };
+  const WROLE = {
+    clock: [['value', '时间']],
+    date: [['label', '标签'], ['value', '日期'], ['note', '星期']],
+    datetime: [['value', '时间'], ['note', '日期 · 星期']],
+    app: [['name', '应用名'], ['title', '窗口标题']],
+    slider: [['label', '名称'], ['value', '数值']],
+    lyric: [['name', '歌名'], ['value', '作者'], ['lyric', '歌词'], ['trans', '译文']],
+    label: [['label', '文字']]
+  };
+  const WROLE_GAUGE = [['label', '标题'], ['value', '数值']];
+
+  function fontRowHtml(role, name, f) {
+    f = f || {};
+    return `<div class="frow" data-role="${role}">
+      <span class="fn" title="${name}">${name}</span>
+      <input class="fs" type="number" min="8" max="96" step="1" placeholder="自动" value="${f.size == null ? '' : f.size}">
+      <input class="fc" type="color" value="${f.color || '#e6edf3'}" title="字体颜色">
+      <button class="btn sm fclr" title="清除颜色" style="padding:0 4px;height:24px">×</button>
+      <input class="fo" type="number" min="0" max="100" step="1" placeholder="100" value="${f.opacity == null ? '' : f.opacity}" title="不透明度（0–100，留空=100）">
+      <label class="fk" title="加粗"><input class="fb" type="checkbox" ${f.bold ? 'checked' : ''}>B</label>
+      <label class="fk" title="倾斜"><input class="fi" type="checkbox" ${f.italic ? 'checked' : ''}>I</label>
+    </div>`;
+  }
+
+  function fontsBucket(owner, group) {
+    owner.fonts = owner.fonts || {};
+    if (group) { owner.fonts[group] = owner.fonts[group] || {}; return owner.fonts[group]; }
+    return owner.fonts;
+  }
+
+  function renderFontRows(host, roles, owner, group) {
+    if (!host) return;
+    const dict = fontsBucket(owner, group);
+    host.innerHTML = roles.map(([r, n]) => fontRowHtml(r, n, dict[r])).join('');
+    host.querySelectorAll('.frow').forEach(row => {
+      const role = row.dataset.role;
+      const colorInp = row.querySelector('.fc');
+      // 只有用户动过取色器才写颜色，否则保持「自动黑/白」
+      if (dict[role] && dict[role].color) row.dataset.colorSet = '1';
+      colorInp.addEventListener('input', () => { row.dataset.colorSet = '1'; delete row.dataset.nocolor; });
+      const apply = () => {
+        const f = {};
+        const sz = row.querySelector('.fs').value;
+        if (sz) f.size = +sz;
+        if (row.dataset.nocolor !== '1' && row.dataset.colorSet === '1') f.color = colorInp.value;
+        const raw = row.querySelector('.fo').value.trim();
+        const op = raw === '' ? 100 : Math.max(0, Math.min(100, Math.round(+raw)) || 0);
+        if (op !== 100) f.opacity = op;
+        if (row.querySelector('.fb').checked) f.bold = true;
+        if (row.querySelector('.fi').checked) f.italic = true;
+        if (Object.keys(f).length) dict[role] = f; else delete dict[role];
+        renderGrid();
+      };
+      row.querySelectorAll('input').forEach(inp => inp.addEventListener('input', apply));
+      row.querySelector('.fclr').onclick = (e) => {
+        e.preventDefault();
+        row.dataset.nocolor = '1';
+        delete row.dataset.colorSet;
+        apply();
+      };
+    });
+  }
+
+  function fontSection(title, roles, owner, group) {
+    const wrap = document.createElement('div');
+    wrap.style.marginTop = '12px';
+    const lb = document.createElement('div');
+    lb.textContent = title;
+    lb.style.cssText = 'font-size:11.5px;color:#7f93a8;margin:0 0 6px';
+    wrap.appendChild(lb);
+    const host = document.createElement('div');
+    host.className = 'frows';
+    wrap.appendChild(host);
+    renderFontRows(host, roles, owner, group);
+    return wrap;
+  }
+
   function renderPageHeader() {
     const p = curPage();
     $('pageName').value = p.name || '';
@@ -502,6 +752,15 @@
     gB.disabled = !ownB;
     $('pageGlassAlphaVal').textContent = (ownA ? '' : '继承 ') + gA.value + '%';
     $('pageGlassBlurVal').textContent = (ownB ? '' : '继承 ') + gB.value + '%';
+
+    $('pageLayout').value = p.layout === 'left' ? 'left' : 'top';
+    $('pageIconSize').value = p.iconSize > 0 ? String(p.iconSize) : '';
+    $('pageHighlight').value = p.highlight > 0 ? String(p.highlight) : '';
+    $('pageHighlightAlpha').value = p.highlightAlpha != null ? String(p.highlightAlpha) : '';
+    $('pageColor').value = p.buttonColor || '#1b2530';
+
+    renderFontRows($('pgFontButton'), FROLE.button, p, 'button');
+    renderFontRows($('pgFontSlider'), FROLE.slider, p, 'slider');
 
     const th = $('pageBgThumb');
     const state = $('pageBgState');
@@ -531,10 +790,11 @@
   // ---------------- 统一网格编辑器：按钮 + 状态模块同页 ----------------
 
   const WKINDS = [
-    ['clock', '时间'], ['date', '日期'], ['app', '前台应用'],
+    ['clock', '时间'], ['date', '日期'], ['datetime', '时间+日期'], ['app', '前台应用'],
     ['cpu', 'CPU 使用率'], ['mem', '内存'], ['gpu', 'GPU 使用率'],
     ['cputemp', 'CPU 温度'], ['gputemp', 'GPU 温度'],
-    ['fps', '帧率'], ['hz', '刷新率'], ['label', '静态文字']
+    ['fps', '帧率'], ['hz', '刷新率'], ['label', '静态文字'], ['slider', '拖动条'],
+    ['lyric', '正在播放 / 歌词']
   ];
 
   const wKindName = (k) => (WKINDS.find(x => x[0] === k) || ['', '文字'])[1];
@@ -542,6 +802,15 @@
 
   const btnSpan = (b) => ({ rs: Math.max(1, b.rowSpan || 1), cs: Math.max(1, b.colSpan || 1) });
   const widgetSpan = (w) => ({ rs: Math.max(1, w.rowSpan || 1), cs: Math.max(1, w.colSpan || 1) });
+
+  // 颜色取舍，与手机端 app.js 的 pickColor 保持一致：
+  //   usePage === true → 一律用本页按钮颜色；false → 只用自身颜色；留空 → 自身优先，其次本页
+  function pickColor(own, page, usePage) {
+    const pageC = (page && page.buttonColor) || '';
+    if (usePage === true) return pageC || own || '';
+    if (usePage === false) return own || '';
+    return own || pageC || '';
+  }
 
   // 区域是否空着（按钮和模块都算占用；skipB/skipW 是“自己”）
   function rectFree(p, r0, c0, rs, cs, skipB, skipW) {
@@ -583,12 +852,15 @@
     $('gridHint').textContent = '在网格上拖动框选一块区域，松手后选「按钮」或「时间/CPU…」；点已有的块改属性，× 删除。';
 
     const g = $('wgrid');
-    g.className = 'wgrid on';
+    g.className = 'wgrid on' + (p.layout === 'left' ? ' left' : '');
     g.innerHTML = '';
     g.style.gridTemplateColumns = `repeat(${p.cols}, 1fr)`;
     g.style.gridTemplateRows = `repeat(${p.rows}, 1fr)`;
     g.style.gap = `${p.rowGap ?? 9}px ${p.colGap ?? 9}px`;
     g.style.minHeight = Math.min(620, Math.max(280, p.rows * 40)) + 'px';
+    // 预览也按本页的高光范围画，改数值能立刻看到
+    g.style.setProperty('--hl', (p.highlight > 0 ? Math.min(40, Math.round(p.highlight)) : 3) + 'px');
+    g.style.setProperty('--hla', ((p.highlightAlpha != null ? Math.max(0, Math.min(100, Math.round(p.highlightAlpha))) : 35) / 100).toFixed(2));
 
     // 空格子：框选用
     for (let r = 0; r < p.rows; r++) {
@@ -620,15 +892,23 @@
       el.className = 'witem wbtn' + (selCell && selCell.row === b.row && selCell.col === b.col && !selWidget ? ' sel' : '');
       el.style.gridRow = `${b.row + 1} / span ${s.rs}`;
       el.style.gridColumn = `${b.col + 1} / span ${s.cs}`;
-      if (b.color) el.style.borderColor = b.color;
+      const btCol = pickColor(b.color, p, b.usePageColor);
+      if (btCol) el.style.borderColor = btCol;
 
       const ic = document.createElement('div');
       ic.className = 'wbicon';
       if (b.iconImage) {
+        ic.style.width = '26px';
+        ic.style.height = '26px';
+        ic.style.flex = '0 0 26px';
         ic.style.backgroundImage = `url("${b.iconImage}")`;
-        ic.style.backgroundSize = '26px 26px';
+        ic.style.backgroundSize = 'contain';
         ic.style.backgroundPosition = 'center';
         ic.style.backgroundRepeat = 'no-repeat';
+        // 图没加载出来时退回文字图标，别留一块空白
+        const probe = new Image();
+        probe.onerror = () => { ic.style.backgroundImage = ''; ic.textContent = b.icon || '▢'; };
+        probe.src = b.iconImage;
       } else {
         ic.textContent = b.icon || '▢';
       }
@@ -663,6 +943,9 @@
       el.style.gridRow = `${w.row + 1} / span ${s.rs}`;
       el.style.gridColumn = `${w.col + 1} / span ${s.cs}`;
       if (w.color) el.style.borderColor = w.color;
+      // 预览也跟随「应用页面全局颜色」：勾上时用本页按钮色的底色
+      const wPrevCol = pickColor(w.color, p, w.usePageColor);
+      if (wPrevCol && wPrevCol !== w.color) el.style.background = wPrevCol;
 
       const k = document.createElement('div');
       k.className = 'wk';
@@ -671,6 +954,7 @@
       v.className = 'wv';
       if (w.kind === 'clock') v.textContent = sampleClock();
       else if (w.kind === 'label') v.textContent = w.text || w.title || '文字';
+      else if (w.kind === 'slider') v.innerHTML = (w.target === 'progress' ? '播放进度' : '音量') + ' <small>滑块</small>';
       else if (w.title) v.textContent = w.title;
       else v.innerHTML = '##<small>' + unitOf(w.kind) + '</small>';
 
@@ -855,12 +1139,44 @@
       return i;
     }));
 
+    if (w.kind === 'slider') {
+      box.appendChild(field('拖动条控制', () => {
+        const s = document.createElement('select');
+        const opts = [
+          ['volume', '系统音量（0-100%）'],
+          ['progress', '播放进度（时间轴）']
+        ];
+        for (const [v, n] of opts) {
+          const o = document.createElement('option');
+          o.value = v; o.textContent = n;
+          if ((w.target || 'volume') === v) o.selected = true;
+          s.appendChild(o);
+        }
+        s.onchange = () => { w.target = s.value; renderAll(); };
+        return s;
+      }));
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.style.margin = '-4px 0 10px';
+      hint.textContent = (w.target === 'progress')
+        ? '显示当前播放位置（百分比）与总时长，拖动它直接把播放器跳到对应位置。播放器必须向系统登记媒体会话：Edge / Chrome / Spotify / Windows Media Player 可以，foobar2000 默认不行（要装组件）。'
+        : '手机上拖动这个条会直接改电脑音量；键盘/系统改音量时，条也会跟着动。';
+      box.appendChild(hint);
+    }
     if (w.kind === 'label') {
       box.appendChild(field('文字', () => {
         const i = input(w.text, v => { w.text = v; renderAll(); });
         i.placeholder = '要显示的文字';
         return i;
       }));
+    }
+    if (w.kind === 'lyric') {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.style.margin = '-2px 0 10px';
+      hint.innerHTML = '自动跟随系统正在播放的媒体：<b>找到歌词</b>时上行显示歌名 + 作者、下行显示当前这句歌词；<b>没有歌词</b>时只显示标题。<br>' +
+        '歌词来源是本机的 .lrc 文件：把 <code>歌手 - 歌名.lrc</code>（或 <code>歌名.lrc</code>）放进 <code>config\\lyrics</code> 文件夹即可，文件名要和播放器报出的标题对得上。';
+      box.appendChild(hint);
     }
 
     box.appendChild(field('颜色', () => {
@@ -879,6 +1195,71 @@
       row.appendChild(clr);
       return row;
     }));
+
+    // 状态条底色是否应用「本页按钮颜色」
+    const wUsePageRow = document.createElement('label');
+    wUsePageRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:-6px 0 10px';
+    const wup = document.createElement('input');
+    wup.type = 'checkbox';
+    wup.checked = (w.usePageColor === true) || (w.usePageColor == null && !w.color);
+    wup.onchange = () => {
+      w.usePageColor = wup.checked;
+      renderGrid();
+      log(wup.checked ? '这个状态条改用本页按钮颜色（记得保存）' : '这个状态条用自己的颜色（记得保存）');
+    };
+    const wups = document.createElement('span');
+    wups.textContent = '应用页面全局颜色';
+    wups.style.cssText = 'font-size:12px;color:#93c5fd';
+    wups.title = '勾上状态条底色就跟着本页「按钮颜色」走；本页没设按钮颜色时这项不起作用';
+    wUsePageRow.append(wup, wups);
+    box.appendChild(wUsePageRow);
+
+    if (w.kind === 'slider') {
+      const cRow = document.createElement('div');
+      cRow.className = 'row';
+      const cLb = document.createElement('label');
+      cLb.textContent = '填充颜色';
+      const cG = document.createElement('div');
+      cG.className = 'grow';
+      cG.style.cssText = 'display:flex;gap:8px;align-items:center';
+      const c1 = document.createElement('input');
+      c1.type = 'color'; c1.value = w.color || '#4b8dff'; c1.title = '左端颜色';
+      c1.oninput = () => { w.color = c1.value; renderGrid(); };
+      const ar = document.createElement('span');
+      ar.textContent = '→'; ar.style.color = '#6b7f99';
+      const c2 = document.createElement('input');
+      c2.type = 'color'; c2.value = w.color2 || w.color || '#9b5cff'; c2.title = '右端颜色';
+      c2.oninput = () => { w.color2 = c2.value; renderGrid(); };
+      cG.append(c1, ar, c2);
+      cRow.append(cLb, cG);
+      box.appendChild(cRow);
+
+      box.appendChild(field('填充透明度', () => {
+        const i = document.createElement('input');
+        i.type = 'range'; i.min = '0'; i.max = '100'; i.step = '5';
+        i.value = w.fillOpacity == null ? 100 : w.fillOpacity;
+        i.oninput = () => { w.fillOpacity = +i.value; renderGrid(); };
+        return i;
+      }));
+    }
+
+    if (w.kind === 'clock' || w.kind === 'date' || w.kind === 'datetime') {
+      box.appendChild(field('排版', () => {
+        const g = document.createElement('div');
+        g.className = 'align9';
+        const cur = w.align || 'lm';
+        for (const v of ['lt', 'ct', 'rt', 'lm', 'cm', 'rm', 'lb', 'cb', 'rb']) {
+          const b = document.createElement('button');
+          b.className = 'abtn' + (v === cur ? ' on' : '');
+          b.title = v;
+          b.onclick = () => { w.align = v; renderAll(); };
+          g.appendChild(b);
+        }
+        return g;
+      }));
+    }
+
+    box.appendChild(fontSection('字体', w.kind === 'slider' ? WROLE.slider : (WROLE[w.kind] || WROLE_GAUGE), w, null));
 
     const pos = document.createElement('div');
     pos.className = 'row';
@@ -1045,6 +1426,37 @@
       return i;
     }));
 
+    // 是否应用「本页按钮颜色」：勾上就忽略自身颜色（页面没设颜色时这项不起作用）
+    const usePageRow = document.createElement('label');
+    usePageRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:-6px 0 10px';
+    const upb = document.createElement('input');
+    upb.type = 'checkbox';
+    upb.checked = (b.usePageColor === true) || (b.usePageColor == null && !b.color);
+    upb.onchange = () => {
+      b.usePageColor = upb.checked;
+      renderGrid();
+      log(upb.checked ? '这个按钮改用本页按钮颜色（记得保存）' : '这个按钮用自己的颜色（记得保存）');
+    };
+    const ups = document.createElement('span');
+    ups.textContent = '应用页面全局颜色';
+    ups.style.cssText = 'font-size:12px;color:#93c5fd';
+    ups.title = '勾上就跟着本页「按钮颜色」走；本页没设按钮颜色时这项不起作用';
+    usePageRow.append(upb, ups);
+    box.appendChild(usePageRow);
+
+    const transRow = document.createElement('label');
+    transRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:-4px 0 10px';
+    const tb = document.createElement('input');
+    tb.type = 'checkbox'; tb.checked = !!b.transparent;
+    tb.onchange = () => { b.transparent = tb.checked; renderGrid(); };
+    const ts = document.createElement('span');
+    ts.textContent = '透明（不显示底色，只留文字和边框）';
+    ts.style.cssText = 'font-size:12px;color:#93c5fd';
+    transRow.append(tb, ts);
+    box.appendChild(transRow);
+
+    box.appendChild(fontSection('字体', FROLE.button, b, null));
+
     const spanRow = document.createElement('div');
     spanRow.className = 'row';
     spanRow.innerHTML = '<label>行跨</label><div class="grow" style="display:flex;gap:6px;align-items:center"></div>';
@@ -1077,8 +1489,8 @@
     t.innerHTML = '<label>动作</label><div class="grow"><div class="seg" id="types"></div></div>';
     box.appendChild(t);
 
-    const types = ['none', 'app', 'open', 'text', 'hotkey', 'sequence', 'prompt'];
-    const names = { none: '无', app: '启动程序', open: '打开文件', text: '输入文本', hotkey: '快捷键', sequence: '组合', prompt: '弹窗输入' };
+    const types = ['none', 'app', 'open', 'text', 'hotkey', 'letters', 'sequence', 'prompt'];
+    const names = { none: '无', app: '启动程序', open: '打开文件', text: '输入文本', hotkey: '快捷键', letters: '模拟点击', sequence: '组合', prompt: '弹窗输入' };
     const seg = t.querySelector('#types');
     types.forEach(ty => {
       const btn = document.createElement('button');
@@ -1107,10 +1519,11 @@
     return row;
   }
 
-  function input(value, onChange, placeholder) {
+  function input(value, onChange, placeholder, listId) {
     const i = document.createElement('input');
     i.value = value || '';
     if (placeholder) i.placeholder = placeholder;
+    if (listId) i.setAttribute('list', listId);
     i.oninput = () => onChange(i.value);
     return i;
   }
@@ -1132,8 +1545,24 @@
     };
 
     if (a.type === 'app' || a.type === 'open') {
-      make('路径', input(a.path, v => { a.path = v; }, a.type === 'app' ? 'notepad.exe 或 C:\\\\xx\\\\yy.exe' : 'C:\\\\Users\\\\...\\\\文件.txt'));
-      if (a.type === 'app') make('参数', input(a.args, v => { a.args = v; }, '可留空'));
+      make('路径', input(a.path, v => { a.path = v; if (a.type === 'app') maybeFetchIcon(b, a, v); }, a.type === 'app' ? 'notepad.exe 或 C:\\\\xx\\\\yy.exe' : 'C:\\\\Users\\\\...\\\\文件.txt'));
+      if (a.type === 'app') {
+        make('参数', input(a.args, v => { a.args = v; }, '可留空'));
+        const iconRow = document.createElement('div');
+        iconRow.className = 'mini';
+        const iconBtn = document.createElement('button');
+        iconBtn.className = 'btn sm';
+        iconBtn.textContent = '读取图标';
+        iconBtn.title = '从 .exe 里取出程序图标，填到按钮的图标图片';
+        iconBtn.onclick = () => fetchIcon(b, a, true);
+        iconRow.appendChild(iconBtn);
+        const iconTip = document.createElement('span');
+        iconTip.className = 'hint';
+        iconTip.style.margin = '0 0 0 6px';
+        iconTip.textContent = '填了 .exe 路径会自动读取';
+        iconRow.appendChild(iconTip);
+        box.appendChild(iconRow);
+      }
     } else if (a.type === 'text') {
       const ta = document.createElement('textarea');
       ta.value = a.text || '';
@@ -1168,10 +1597,68 @@
     } else if (a.type === 'hotkey') {
       make('按键', input((a.keys || []).join('+'), v => {
         a.keys = v.split('+').map(s => s.trim()).filter(Boolean);
-      }, 'ctrl+shift+s'));
+      }, 'ctrl+shift+s', 'hotkeylist'));
+
+      make('按住时长（ms）', input(String(a.holdMs ?? 50), v => {
+        const n = Math.max(0, Math.min(2000, Math.round(+v) || 0));
+        a.holdMs = n;
+      }, '50'));
+
+      const holdWrap = document.createElement('label');
+      holdWrap.className = 'chk';
+      const holdCb = document.createElement('input');
+      holdCb.type = 'checkbox';
+      holdCb.checked = !!a.hold;
+      holdCb.onchange = () => { a.hold = holdCb.checked; renderAll(); };
+      holdWrap.append(holdCb, document.createTextNode('按住不放（手指按下=键按下，抬手才抬键）'));
+      box.appendChild(holdWrap);
+
       const hint = document.createElement('div');
       hint.className = 'hint';
-      hint.textContent = '支持 ctrl / shift / alt / win / F1-F12 / enter / tab / esc / 方向键 / 单字母数字';
+      hint.textContent = a.hold
+        ? '适合游戏里的持续移动/连续射击：按住多久键就按多久。按住时长在这里不用管。'
+        : '支持下拉选常用键，也可以自己敲（如 ctrl+shift+s、f5、mediaplaypause）。按住时长让按键多停留一会儿，游戏按帧轮询时不容易漏掉。';
+      box.appendChild(hint);
+    } else if (a.type === 'letters') {
+      make('文本', input(a.text, v => { a.text = v; }, '只支持英文字母，例如 wasd'));
+
+      make('按住时长（ms）', input(String(a.holdMs ?? 50), v => {
+        a.holdMs = Math.max(0, Math.min(2000, Math.round(+v) || 0));
+      }, '50'));
+
+      make('间隔时长（ms）', input(String(a.gapMs ?? 12), v => {
+        a.gapMs = Math.max(0, Math.min(2000, Math.round(+v) || 0));
+      }, '12'));
+
+      const modSel = document.createElement('select');
+      [['', '不按特殊键'], ['ctrl', 'Ctrl'], ['shift', 'Shift'], ['alt', 'Alt'], ['win', 'Win'], ['tab', 'Tab']].forEach(([v, n]) => {
+        const o = document.createElement('option');
+        o.value = v; o.textContent = n;
+        if ((a.modifier || '') === v) o.selected = true;
+        modSel.appendChild(o);
+      });
+      make('特殊键', modSel);
+
+      if (a.modifier) {
+        const modeSel = document.createElement('select');
+        [['hold', '按住（打字母前先单独敲一下）'], ['press', '按下（全程按住，全部打完后松开）']].forEach(([v, n]) => {
+          const o = document.createElement('option');
+          o.value = v; o.textContent = n;
+          if ((a.modifierMode || 'hold') === v) o.selected = true;
+          modeSel.appendChild(o);
+        });
+        make('特殊键方式', modeSel);
+        modeSel.onchange = () => { a.modifierMode = modeSel.value; };
+      }
+      modSel.onchange = () => {
+        a.modifier = modSel.value || null;
+        if (a.modifier && !a.modifierMode) a.modifierMode = 'hold';
+        renderAll();
+      };
+
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = '逐个字母按「按下 → 按住 → 抬起」发送，走真实按键而不是文字注入，全屏游戏也能收到；非英文字母会被跳过。间隔时长是每两个字母之间停顿多久。选了特殊键后：按住 = 打字母前先单独敲一下它；按下 = 全程按住，打完再松。';
       box.appendChild(hint);
     } else if (a.type === 'sequence') {
       renderSeq(a, box);
@@ -1202,10 +1689,10 @@
       row.className = 'seqrow';
 
       const sel = document.createElement('select');
-      ['app', 'open', 'text', 'hotkey'].forEach(ty => {
+      ['app', 'open', 'text', 'hotkey', 'letters'].forEach(ty => {
         const o = document.createElement('option');
         o.value = ty;
-        o.textContent = { app: '启动', open: '打开', text: '输入', hotkey: '按键' }[ty];
+        o.textContent = { app: '启动', open: '打开', text: '输入', hotkey: '按键', letters: '点击' }[ty];
         if (s.type === ty) o.selected = true;
         sel.appendChild(o);
       });
@@ -1216,15 +1703,29 @@
 
       const inp = document.createElement('input');
       inp.value = seqValue(s);
-      inp.placeholder = { app: '程序路径', open: '文件路径', text: '要输入的文字', hotkey: 'ctrl+s' }[s.type] || '';
+      inp.placeholder = { app: '程序路径', open: '文件路径', text: '要输入的文字', hotkey: 'ctrl+s', letters: 'wasd' }[s.type] || '';
+      if (s.type === 'hotkey') inp.setAttribute('list', 'hotkeylist');
       inp.oninput = () => setSeqValue(s, inp.value);
+
+      row.append(sel, inp);
+
+      if (s.type === 'hotkey' || s.type === 'letters') {
+        const hm = document.createElement('input');
+        hm.type = 'number';
+        hm.min = '0'; hm.max = '2000'; hm.step = '10';
+        hm.value = s.holdMs == null ? 50 : s.holdMs;
+        hm.title = '按住时长（ms）：这一步的按键按住多久再抬起';
+        hm.style.cssText = 'flex:0 0 76px';
+        hm.oninput = () => { s.holdMs = Math.max(0, Math.min(2000, Math.round(+hm.value) || 0)); };
+        row.append(hm);
+      }
 
       const rm = document.createElement('button');
       rm.className = 'btn sm danger';
       rm.textContent = '×';
       rm.onclick = () => { a.steps.splice(i, 1); renderAll(); };
 
-      row.append(sel, inp, rm);
+      row.append(rm);
       box.appendChild(row);
     });
 
@@ -1240,13 +1741,13 @@
   }
 
   function seqValue(s) {
-    if (s.type === 'text') return s.text || '';
+    if (s.type === 'text' || s.type === 'letters') return s.text || '';
     if (s.type === 'hotkey') return (s.keys || []).join('+');
     return s.path || '';
   }
 
   function setSeqValue(s, v) {
-    if (s.type === 'text') s.text = v;
+    if (s.type === 'text' || s.type === 'letters') s.text = v;
     else if (s.type === 'hotkey') s.keys = v.split('+').map(x => x.trim()).filter(Boolean);
     else s.path = v;
   }
@@ -1272,6 +1773,64 @@
   $('pageColGap').onchange = e => {
     curPage().colGap = Math.max(0, Math.min(60, Math.round(+e.target.value || 0)));
     renderGrid(); renderPageHeader();
+  };
+
+  $('pageLayout').onchange = e => {
+    curPage().layout = e.target.value === 'left' ? 'left' : 'top';
+    renderGrid(); renderPageHeader();
+  };
+
+  $('pageColor').oninput = e => {
+    curPage().buttonColor = e.target.value;
+    renderGrid();
+  };
+
+  $('pageColorDefault').onclick = () => {
+    delete curPage().buttonColor;
+    renderGrid(); renderPageHeader(); log('本页按钮颜色已恢复（记得保存）');
+  };
+
+  const onIconSize = e => {
+    const p = curPage();
+    const n = Math.round(+e.target.value || 0);
+    if (!(n > 0)) { delete p.iconSize; }
+    else p.iconSize = Math.max(1, Math.min(200, n));
+    renderGrid();
+  };
+  $('pageIconSize').oninput = onIconSize;
+  $('pageIconSize').onchange = e => {
+    onIconSize(e);
+    e.target.value = curPage().iconSize > 0 ? String(curPage().iconSize) : '';
+    log(curPage().iconSize > 0 ? `本页图标尺寸 ${curPage().iconSize}px（记得保存）` : '本页图标尺寸恢复自适应（记得保存）');
+  };
+
+  const onHighlight = e => {
+    const p = curPage();
+    const n = Math.round(+e.target.value || 0);
+    if (!(n > 0)) { delete p.highlight; }
+    else p.highlight = Math.max(1, Math.min(40, n));
+    renderGrid();
+  };
+  $('pageHighlight').oninput = onHighlight;
+  $('pageHighlight').onchange = e => {
+    onHighlight(e);
+    e.target.value = curPage().highlight > 0 ? String(curPage().highlight) : '';
+    log(curPage().highlight > 0 ? `本页高光范围 ${curPage().highlight}px（记得保存）` : '本页高光范围恢复默认 3px（记得保存）');
+  };
+
+  // 高光强度：0 是有效值（等于关掉高光），只有留空才回到默认 22%
+  const onHighlightAlpha = e => {
+    const p = curPage();
+    const raw = String(e.target.value == null ? '' : e.target.value).trim();
+    if (raw === '') { delete p.highlightAlpha; }
+    else p.highlightAlpha = Math.max(0, Math.min(100, Math.round(+raw || 0)));
+    renderGrid();
+  };
+  $('pageHighlightAlpha').oninput = onHighlightAlpha;
+  $('pageHighlightAlpha').onchange = e => {
+    onHighlightAlpha(e);
+    e.target.value = curPage().highlightAlpha != null ? String(curPage().highlightAlpha) : '';
+    log(curPage().highlightAlpha != null ? `本页高光强度 ${curPage().highlightAlpha}%（记得保存）` : '本页高光强度恢复默认 22%（记得保存）');
   };
 
   $('addPage').onclick = () => {
@@ -1328,6 +1887,7 @@
     log('已铺默认模块，记得保存');
   };
   $('glass').onchange = (e) => { cfg.glass = e.target.checked; };
+  $('hidePressToast').onchange = (e) => { cfg.hidePressToast = e.target.checked; };
   $('tokenInput').oninput = (e) => { cfg.token = e.target.value.trim(); };
   $('tokenRandom').onclick = () => {
     const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -1387,5 +1947,66 @@
   load();
 })();
 </script>
+<datalist id="hotkeylist">
+  <option value="ctrl"></option>
+  <option value="shift"></option>
+  <option value="alt"></option>
+  <option value="win"></option>
+  <option value="tab"></option>
+  <option value="esc"></option>
+  <option value="enter"></option>
+  <option value="space"></option>
+  <option value="backspace"></option>
+  <option value="delete"></option>
+  <option value="insert"></option>
+  <option value="home"></option>
+  <option value="end"></option>
+  <option value="pageup"></option>
+  <option value="pagedown"></option>
+  <option value="up"></option>
+  <option value="down"></option>
+  <option value="left"></option>
+  <option value="right"></option>
+  <option value="capslock"></option>
+  <option value="printscreen"></option>
+  <option value="f1"></option>
+  <option value="f2"></option>
+  <option value="f5"></option>
+  <option value="f11"></option>
+  <option value="f12"></option>
+  <option value="ctrl+a"></option>
+  <option value="ctrl+c"></option>
+  <option value="ctrl+v"></option>
+  <option value="ctrl+x"></option>
+  <option value="ctrl+z"></option>
+  <option value="ctrl+y"></option>
+  <option value="ctrl+s"></option>
+  <option value="ctrl+f"></option>
+  <option value="ctrl+n"></option>
+  <option value="ctrl+o"></option>
+  <option value="ctrl+p"></option>
+  <option value="ctrl+w"></option>
+  <option value="ctrl+t"></option>
+  <option value="ctrl+tab"></option>
+  <option value="ctrl+shift+s"></option>
+  <option value="ctrl+shift+t"></option>
+  <option value="ctrl+shift+n"></option>
+  <option value="alt+tab"></option>
+  <option value="alt+f4"></option>
+  <option value="alt+enter"></option>
+  <option value="shift+tab"></option>
+  <option value="win+d"></option>
+  <option value="win+e"></option>
+  <option value="win+r"></option>
+  <option value="win+l"></option>
+  <option value="win+tab"></option>
+  <option value="mediaplaypause"></option>
+  <option value="mediastop"></option>
+  <option value="mediaprevioustrack"></option>
+  <option value="medianexttrack"></option>
+  <option value="volumeup"></option>
+  <option value="volumedown"></option>
+  <option value="volumemute"></option>
+</datalist>
+
 </body>
-</html>

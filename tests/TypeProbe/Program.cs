@@ -7,6 +7,10 @@ internal static class Program
 {
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadKeyboardLayoutW(string id, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr ActivateKeyboardLayout(IntPtr hkl, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint idThread);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 
     private static readonly string OutPath = Path.Combine(AppContext.BaseDirectory, "probe.txt");
 
@@ -14,6 +18,16 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
+
+        // 强制本进程使用「中文(简体) - 微软拼音」布局，用来复现输入法对注入按键的干扰
+        var hkl = LoadKeyboardLayoutW("00000804", 1);
+        var prev = ActivateKeyboardLayout(hkl, 0);
+        try
+        {
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "layout.txt"),
+                $"loaded=0x{(long)hkl:X8} prev=0x{(long)prev:X8} now=0x{(long)GetKeyboardLayout(GetCurrentThreadId()):X8}");
+        }
+        catch { }
 
         var box = new TextBox
         {

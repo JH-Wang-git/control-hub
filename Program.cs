@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
@@ -7,12 +8,18 @@ using ControlHub;
 using Microsoft.Extensions.FileProviders;
 
 // 只允许一个实例：再点一次快捷方式只弹个提示，而不是端口冲突后静默退出
-using var singleInstance = new Mutex(true, @"Local\ControlHub.SingleInstance", out var firstInstance);
-if (!firstInstance)
+// 开发时可以设 CONTROLHUB_ALLOW_MULTI=1 让第二个实例跑在别的端口上做调试
+bool allowMulti = Environment.GetEnvironmentVariable("CONTROLHUB_ALLOW_MULTI") is "1" or "true";
+Mutex? singleInstance = null;
+if (!allowMulti)
 {
-    MessageBox.Show("ControlHub 已经在运行了（看右下角托盘图标）。", "ControlHub",
-        MessageBoxButtons.OK, MessageBoxIcon.Information);
-    return;
+    singleInstance = new Mutex(true, @"Local\ControlHub.SingleInstance", out bool firstInstance);
+    if (!firstInstance)
+    {
+        MessageBox.Show("ControlHub 已经在运行了（看右下角托盘图标）。", "ControlHub",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+    }
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,15 +46,39 @@ static string ResolveDataDir(string contentRoot)
     if (!string.IsNullOrWhiteSpace(env)) return Path.GetFullPath(env.Trim());
 
     var self = Path.Combine(contentRoot, "config");
-    if (Directory.Exists(self)) return self;
+    if (Directory.Exists(self) && CanWrite(self)) return self;
 
     var parent = Directory.GetParent(contentRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
     if (parent is not null)
     {
         var sibling = Path.Combine(parent.FullName, "config");
-        if (Directory.Exists(sibling)) return sibling;
+        if (Directory.Exists(sibling) && CanWrite(sibling)) return sibling;
+    }
+
+    // 装在 Program Files / 别的只读目录里时，配置放到当前用户自己的目录下
+    if (!CanWrite(self))
+    {
+        var local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ControlHub");
+        if (CanWrite(local)) return local;
     }
     return self;
+}
+
+static bool CanWrite(string dir)
+{
+    try
+    {
+        Directory.CreateDirectory(dir);
+        var probe = Path.Combine(dir, ".probe-" + Guid.NewGuid().ToString("N")[..8]);
+        File.WriteAllText(probe, "x");
+        File.Delete(probe);
+        return true;
+    }
+    catch
+    {
+        return false;
+    }
 }
 
 var dataDir = ResolveDataDir(contentRoot);
@@ -71,6 +102,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<StatsCollector>())
 // 上传的图片也放在 config\uploads，用 /uploads 映射出去
 var uploadDir = Path.Combine(dataDir, "uploads");
 Directory.CreateDirectory(uploadDir);
+
+// 歌词文件夹：把「歌手 - 歌名.lrc」放进来就能自动显示歌词
+Lyrics.UseFolder(Path.Combine(dataDir, "lyrics"));
 
 var app = builder.Build();
 
@@ -162,17 +196,26 @@ app.MapPut("/api/config", async (HttpContext ctx) =>
         return Results.BadRequest(new { error = "页面 id 有重复" });
 
     store.Save(cfg);
-    await hub.BroadcastAsync(new
+    try
     {
-        type = "config",
-        pages = cfg.Pages,
-        mappings = cfg.Mappings,
-        defaultPage = cfg.DefaultPage,
-        background = cfg.Background,
-        glass = cfg.Glass,
-        glassAlpha = cfg.GlassAlpha,
-        glassBlur = cfg.GlassBlur
-    });
+        await hub.BroadcastAsync(new
+        {
+            type = "config",
+            pages = cfg.Pages,
+            mappings = cfg.Mappings,
+            defaultPage = cfg.DefaultPage,
+            background = cfg.Background,
+            glass = cfg.Glass,
+            glassAlpha = cfg.GlassAlpha,
+            glassBlur = cfg.GlassBlur,
+            hidePressToast = cfg.HidePressToast
+        });
+    }
+    catch (Exception ex)
+    {
+        // 广播失败（某个手机断网等）不影响保存结果
+        log.LogWarning(ex, "config broadcast failed");
+    }
     log.LogInformation("config saved ({Pages} pages, {Maps} mappings, token={Token})",
         cfg.Pages.Count, cfg.Mappings.Count, string.IsNullOrEmpty(cfg.Token) ? "(关闭)" : cfg.Token);
     return Results.Json(new { ok = true, configPath, token = cfg.Token }, ConfigStore.JsonOpts);
@@ -202,11 +245,77 @@ app.MapGet("/api/info", () => Results.Json(new
     token = store.Current.Token,
     urls = LocalUrls(port, store.Current.Token),
     configPath,
-    version = "1.9"
+    version = "2.15",
+    // 手机最近一次上报的电量（安卓壳才有；普通浏览器打开就是 null）
+    phone = PhoneStatus.Snapshot()
 }, ConfigStore.JsonOpts));
 
 // 状态页数据
 app.MapGet("/api/stats", () => Results.Json(stats.Current, ConfigStore.JsonOpts));
+
+// 调试：列出硬件传感器（本机可读，用来确认主频/温度这些字段到底叫什么名字）
+app.MapGet("/api/sensors", (HttpContext ctx) =>
+    IsLocalCall(ctx) ? Results.Json(stats.DumpSensors(), ConfigStore.JsonOpts)
+                     : Results.Json(new { ok = false, error = "只允许本机调用" }, ConfigStore.JsonOpts));
+
+// 调试：手机端上报的诊断日志（拖动条为什么没动之类），只给本机看
+app.MapGet("/api/debug", (HttpContext ctx) =>
+    IsLocalCall(ctx) ? Results.Json(new { lines = DebugLog.Snapshot() }, ConfigStore.JsonOpts)
+                     : Results.Json(new { ok = false, error = "只允许本机调用" }, ConfigStore.JsonOpts));
+app.MapDelete("/api/debug", (HttpContext ctx) =>
+{
+    if (!IsLocalCall(ctx)) return Results.Json(new { ok = false, error = "只允许本机调用" });
+    DebugLog.Clear();
+    return Results.Json(new { ok = true });
+});
+
+// ---------------- 本机控制：重启 / 退出 ----------------
+// 只允许回环地址调用（局域网里的手机即使有令牌也不能把电脑上的服务关掉）。
+// 重启的做法：先用 --restarted 起一个新进程，再让本进程退出；新进程会等端口释放后重试绑定。
+static bool IsLocalCall(HttpContext ctx)
+    => ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip);
+
+app.MapPost("/api/restart", (HttpContext ctx) =>
+{
+    if (!IsLocalCall(ctx)) return Results.Json(new { ok = false, error = "只允许本机调用" });
+
+    _ = Task.Run(async () =>
+    {
+        await Task.Delay(300);
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe))
+            {
+                log.LogError("拿不到自身可执行文件路径，无法重启");
+                Environment.Exit(1);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = false,
+                ArgumentList = { "--restarted" }
+            });
+            log.LogInformation("已启动新实例 {Exe}（--restarted），本进程退出", exe);
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "重启失败，保持当前进程运行");
+            return;
+        }
+        Environment.Exit(0);
+    });
+
+    return Results.Json(new { ok = true, action = "restart" });
+});
+
+app.MapPost("/api/quit", (HttpContext ctx) =>
+{
+    if (!IsLocalCall(ctx)) return Results.Json(new { ok = false, error = "只允许本机调用" });
+    _ = Task.Run(async () => { await Task.Delay(200); Environment.Exit(0); });
+    return Results.Json(new { ok = true, action = "quit" });
+});
 
 // 图片上传（图标 / 背景）：multipart/form-data，字段名 file
 app.MapPost("/api/upload", async (HttpContext ctx) =>
@@ -237,7 +346,39 @@ app.MapPost("/api/upload", async (HttpContext ctx) =>
     return Results.Json(new { ok = true, url = "/uploads/" + name, size = file.Length }, ConfigStore.JsonOpts);
 });
 
-// ---------------- WebSocket ----------------
+// 从 .exe 里取图标，存成 png 放进 uploads，返回 /uploads/xxx.png
+app.MapPost("/api/icon", (IconRequest req) =>
+{
+    try
+    {
+        var raw = (req.Path ?? "").Trim().Trim('"');
+        if (raw.Length == 0) return Results.BadRequest(new { error = "缺少 path" });
+
+        raw = Environment.ExpandEnvironmentVariables(raw);
+        string? exe = File.Exists(raw)
+            ? raw
+            : (raw.IndexOf(Path.DirectorySeparatorChar) < 0
+                ? IconExtractor.TryResolveOnPath(raw)
+                : null);
+
+        if (exe is null || !File.Exists(exe))
+            return Results.BadRequest(new { error = "找不到这个文件：" + raw });
+        if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { error = "只支持 .exe" });
+
+        var png = IconExtractor.ExtractPng(exe, uploadDir);
+        if (png is null) return Results.BadRequest(new { error = "这个程序里没取到图标" });
+
+        log.LogInformation("icon {Exe} -> {Png}", Path.GetFileName(exe), png);
+        return Results.Json(new { ok = true, url = png }, ConfigStore.JsonOpts);
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+// ---------------- WebSocket ----------------// ---------------- WebSocket ----------------
 
 app.Map("/ws", async (HttpContext ctx) =>
 {
@@ -273,6 +414,7 @@ app.Map("/ws", async (HttpContext ctx) =>
             glass = store.Current.Glass,
             glassAlpha = store.Current.GlassAlpha,
             glassBlur = store.Current.GlassBlur,
+            hidePressToast = store.Current.HidePressToast,
             currentPage = conn.Page,
             activeApp = monitor.ProcessName,
             windowTitle = monitor.WindowTitle,
@@ -318,7 +460,21 @@ monitor.Changed += (procName, title) =>
 
 // ---------------- 启动 ----------------
 
-await app.StartAsync();
+// 重启时新进程会和旧进程抢端口：带 --restarted 就多等一会儿，并且绑定失败时重试
+for (var attempt = 0; ; attempt++)
+{
+    try
+    {
+        await app.StartAsync();
+        break;
+    }
+    catch (Exception ex) when (args.Contains("--restarted") && attempt < 20)
+    {
+        log.LogWarning("端口可能还被上一个实例占着（{Msg}），250ms 后重试（第 {Attempt} 次）",
+            ex.Message, attempt + 1);
+        await Task.Delay(250);
+    }
+}
 
 // 每秒把状态数据推给正在看“状态页”的手机
 _ = Task.Run(async () =>
@@ -371,14 +527,22 @@ catch { /* 日志写不了就算了 */ }
 // 托盘图标跑在单独的 STA 线程上（WinForms 要求），双击显示窗口、右键有菜单
 var trayThread = new Thread(() =>
 {
-    Application.SetHighDpiMode(HighDpiMode.SystemAware);
-    Application.EnableVisualStyles();
-    Application.SetCompatibleTextRenderingDefault(false);
-    Application.Run(new TrayApp(appUrl, adminUrl, tokenText, configPath, () =>
+    try
     {
-        try { app.StopAsync().Wait(3000); } catch { /* ignore */ }
-        Environment.Exit(0);
-    }, args.Contains("--show")));
+        Application.SetHighDpiMode(HighDpiMode.SystemAware);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new TrayApp(appUrl, adminUrl, tokenText, configPath, () =>
+        {
+            try { app.StopAsync().Wait(3000); } catch { /* ignore */ }
+            Environment.Exit(0);
+        }, args.Contains("--show")));
+    }
+    catch (Exception ex)
+    {
+        // 托盘起不来（例如 TEMP 目录只读导致 WinForms 建不了激活上下文）不该拖垮整个服务
+        log.LogWarning(ex, "托盘图标启动失败，服务继续运行");
+    }
 })
 { IsBackground = true, Name = "controlhub-tray" };
 trayThread.SetApartmentState(ApartmentState.STA);
@@ -445,6 +609,12 @@ static async Task ReceiveLoop(
             await hub.SendAsync(conn, new { type = "toast", level = "err", text = ex.Message });
         }
     }
+
+    // 断线时把「按住不放」的键全松开，避免按键卡住
+    foreach (var keys in Holds.ReleaseConn(id))
+    {
+        try { runner.KeyUp(keys); } catch (Exception ex) { log.LogWarning(ex, "release held keys failed"); }
+    }
 }
 
 static async Task HandleMessage(
@@ -486,10 +656,87 @@ static async Task HandleMessage(
             break;
         }
 
+        case "setvol":
+        {
+            // 手机拖动条：0-100
+            double v = root.TryGetProperty("value", out var vv) && vv.TryGetDouble(out var d) ? d : double.NaN;
+            if (double.IsNaN(v)) break;
+            v = Math.Clamp(v, 0, 100);
+            VolumeControl.SetPercent(v);
+            await hub.BroadcastAsync(new { type = "volume", value = VolumeControl.GetPercent() ?? v });
+            break;
+        }
+
+        case "setpos":
+        {
+            // 手机拖动条：播放进度百分比 0-100
+            double v = root.TryGetProperty("value", out var vv) && vv.TryGetDouble(out var d) ? d : double.NaN;
+            if (double.IsNaN(v)) break;
+            v = Math.Clamp(v, 0, 100);
+            var snap = MediaInfo.Get();
+            if (snap is null || snap.DurMs <= 0) break;
+            long target = (long)Math.Round(snap.DurMs * v / 100.0);
+            MediaInfo.Seek(target);
+            // 回一个最新进度，让拖动条立刻停在手指位置
+            await hub.BroadcastAsync(new { type = "media", posMs = target, durMs = snap.DurMs });
+            break;
+        }
+
+        case "mediatoggle":
+            MediaInfo.TogglePlayPause();
+            break;
+
+        case "phoneBattery":
+        {
+            // 手机（安卓壳）连上电脑时、以及电量变化时上报：低于阈值就让电脑弹通知
+            var level = root.TryGetProperty("level", out var lv) && lv.TryGetInt32(out var l) ? l : -1;
+            var th = root.TryGetProperty("threshold", out var tv) && tv.TryGetInt32(out var thv) ? thv : 30;
+            var charging = root.TryGetProperty("charging", out var cv) && cv.ValueKind == JsonValueKind.True;
+            if (level < 0) break;
+
+            conn.BatteryLevel = level;
+
+            // 记下最新一次上报，/api/info 可以查（用来确认手机到底有没有把电量送过来）
+            PhoneStatus.Update(level, th, charging);
+
+            if (charging || level > th)
+            {
+                DebugLog.Add($"battery: {level}% > {th}%（充电中={charging}），不提醒");
+                break;
+            }
+
+            // 同一次连接：已经在这个电量档位提醒过就不再重复；
+            // 但如果电量又掉了 5% 以上，再提醒一次（从 29% 掉到 11% 值得再叫一次）。
+            var last = conn.BatteryNotifiedAt;
+            var lastLevel = conn.BatteryNotifiedLevel;
+            if (lastLevel > 0 && level > lastLevel - 5) break;
+
+            conn.BatteryNotifiedAt = DateTime.Now;
+            conn.BatteryNotifiedLevel = level;
+
+            var title = $"手机电量仅剩 {level}%";
+            var body = "ControlHub：把手机接上充电器，别让控制台在半路没电。";
+            var shown = Toast.TryShow(title, body);
+            if (!shown) TrayApp.Notify?.Invoke(title, body);
+            DebugLog.Add($"battery: 提醒 {level}%（toast={(shown ? "ok" : "fallback-balloon")}, last={last:HH:mm:ss}）");
+            break;
+        }
+
+        case "debug":
+        {
+            // 前端诊断：拖动条之类的问题，写进日志与内存环形缓冲（/api/debug 可读）
+            var msg = root.TryGetProperty("msg", out var mv) ? (mv.GetString() ?? "") : "";
+            if (msg.Length == 0) break;
+            DebugLog.Add(msg);
+            log.LogInformation("client: {Msg}", msg);
+            break;
+        }
+
         case "press":
         {
             var pageId = root.GetProperty("pageId").GetString() ?? conn.Page;
             var buttonId = root.GetProperty("buttonId").GetString() ?? "";
+            var phase = root.TryGetProperty("phase", out var ph) ? (ph.GetString() ?? "tap") : "tap";
             var page = store.Current.Pages.FirstOrDefault(p => p.Id == pageId);
             var btn = page?.Buttons.FirstOrDefault(b => b.Id == buttonId);
             if (btn is null)
@@ -499,6 +746,36 @@ static async Task HandleMessage(
             }
 
             conn.Page = pageId;
+
+            // 「按住不放」的按钮：按下发 keydown，抬手发 keyup，不在这里跑一次性动作
+            if (string.Equals(btn.Action.Type, "hotkey", StringComparison.OrdinalIgnoreCase) && btn.Action.Hold)
+            {
+                var keys = btn.Action.Keys ?? new List<string>();
+                if (phase == "down")
+                {
+                    if (!Holds.TryBegin(conn.Id, pageId, buttonId, keys)) break;
+                    await hub.SendAsync(conn, new { type = "flash", buttonId });
+                    _ = Task.Run(async () =>
+                    {
+                        var err = runner.KeyDown(keys);
+                        if (err is not null)
+                            await hub.SendAsync(conn, new { type = "toast", level = "err", text = $"{btn.Label}：{err}", buttonId });
+                    });
+                }
+                else if (phase == "up")
+                {
+                    var held = Holds.End(conn.Id, pageId, buttonId);
+                    if (held is null) break;
+                    _ = Task.Run(async () =>
+                    {
+                        var err = runner.KeyUp(held);
+                        if (err is not null)
+                            await hub.SendAsync(conn, new { type = "toast", level = "err", text = $"{btn.Label}：{err}", buttonId });
+                    });
+                }
+                break;
+            }
+
             await hub.SendAsync(conn, new { type = "flash", buttonId });
 
             var action = btn.Action;

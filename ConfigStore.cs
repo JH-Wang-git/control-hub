@@ -53,7 +53,7 @@ public sealed class ConfigStore
                 Current.Token = NewToken();
 
             MigrateGlass(Current);
-            SaveLocked();
+            TrySaveLocked(out _);   // 只读目录下也不影响启动
         }
     }
 
@@ -95,15 +95,32 @@ public sealed class ConfigStore
             cfg.Token ??= Current.Token;
             cfg.Token = cfg.Token.Trim();
             Current = cfg;
-            SaveLocked();
+            if (!TrySaveLocked(out var err))
+                throw new IOException(err!);
         }
     }
 
-    private void SaveLocked()
+    /// <summary>
+    /// 写盘失败不抛：配置目录可能只读（例如装在 Program Files 下、或进程被沙箱限制），
+    /// 这时服务应该照常跑起来，只是本次改动没落盘。启动阶段的规范化写盘就走这条路。
+    /// </summary>
+    private bool TrySaveLocked(out string? error)
     {
+        error = null;
         var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
-        File.Move(tmp, _path, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
+            File.Move(tmp, _path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"配置写盘失败（{_path}）：{ex.Message}";
+            Console.WriteLine("[config] " + error);
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            return false;
+        }
     }
 
     private static string NewToken()
