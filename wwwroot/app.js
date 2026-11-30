@@ -1119,8 +1119,14 @@
   function gotoPage(id) {
     if (!id || id === state.current) return;
     state.current = id;
+    rememberPage(id);
     send({ type: 'goto', pageId: id });
     render();
+  }
+
+  // 记住当前页：安卓壳息屏后会强制刷新页面，刷新后要回到原来那一页
+  function rememberPage(id) {
+    try { if (id) localStorage.setItem('controlhub.page', id); } catch { }
   }
 
   // ---------------- 输入弹窗 ----------------
@@ -1234,8 +1240,13 @@
         state.pages = (m.pages || []).slice();
         const firstId = (state.pages[0] && state.pages[0].id) || '';
         if (!state.helloOnce) {
-          // 新打开页面：总是先显示「排在第一位」的那一页
-          state.current = firstId || m.currentPage || '';
+          // 新打开页面：优先回到上次看的那一页（安卓壳亮屏会强制刷新），否则显示第一页
+          let remembered = '';
+          try { remembered = localStorage.getItem('controlhub.page') || ''; } catch { }
+          state.current = (remembered && pageById(remembered))
+            ? remembered
+            : (firstId || m.currentPage || '');
+          if (state.current && m.currentPage !== state.current) send({ type: 'goto', pageId: state.current });
           state.helloOnce = true;
         } else if (pageById(state.current)) {
           // 断线重连：保留用户正在看的那一页，并把位置同步回服务端
@@ -1268,6 +1279,7 @@
           break;
         }
         state.current = m.pageId;
+        rememberPage(state.current);
         if (m.app) state.activeApp = m.app;
         render();
         break;

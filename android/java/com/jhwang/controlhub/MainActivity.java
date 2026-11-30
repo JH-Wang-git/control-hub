@@ -3,7 +3,9 @@ package com.jhwang.controlhub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -49,6 +51,7 @@ public class MainActivity extends Activity implements LockButtonView.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        registerScreenReceiver();
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
@@ -107,15 +110,66 @@ public class MainActivity extends Activity implements LockButtonView.Listener {
         if (hasFocus) hideSystemBars();
     }
 
+    // ---- 亮屏后强制刷新 ----
+    // 息屏时 WebView 会被系统挂起，亮屏解锁后才开始连 WS、拉数据，看起来就是"从锁屏开始加载"。
+    // 这里监听亮屏广播（只能动态注册），一亮屏就 reload，解锁时页面已经是热的。
+    private BroadcastReceiver screenReceiver;
+    private long lastReloadAt;
+    private boolean wasPaused;
+
+    /** 亮屏广播的接收器：单独写成一个静态嵌套类，避免 d8 处理匿名类时崩溃。 */
+    private static final class ScreenOnReceiver extends BroadcastReceiver {
+        private final MainActivity activity;
+        ScreenOnReceiver(MainActivity activity) { this.activity = activity; }
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) activity.reloadPage("亮屏");
+        }
+    }
+
+    private void registerScreenReceiver() {
+        if (screenReceiver != null) return;
+        screenReceiver = new ScreenOnReceiver(this);
+        registerReceiver(screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
+    }
+
+    private void unregisterScreenReceiver() {
+        if (screenReceiver == null) return;
+        try { unregisterReceiver(screenReceiver); } catch (Exception ignored) { }
+        screenReceiver = null;
+    }
+
+    /** 刷新网页：3 秒内只刷一次，免得亮屏和解锁两个回调叠在一起连刷。 */
+    void reloadPage(String why) {
+        if (web == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastReloadAt < 3000) return;
+        lastReloadAt = now;
+        try { web.reload(); } catch (Exception ignored) { }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+        if (wasPaused) {           // 从息屏/后台回来：补一次刷新（有的机型不发 SCREEN_ON）
+            wasPaused = false;
+            reloadPage("回到前台");
+        }
         if (pendingAdminLock) {
             pendingAdminLock = false;
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
             ComponentName cn = new ComponentName(this, LockAdminReceiver.class);
             if (dpm != null && dpm.isAdminActive(cn)) dpm.lockNow();
         }
+    }
+
+    @Override protected void onPause() {
+        wasPaused = true;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        unregisterScreenReceiver();
+        super.onDestroy();
     }
 
     @Override public void onBackPressed() {
@@ -247,6 +301,10 @@ public class MainActivity extends Activity implements LockButtonView.Listener {
                     web.loadUrl(v);
                 })
                 .setNegativeButton("取消", null)
+                .setNeutralButton("立即刷新", (d, w) -> {
+                    lastReloadAt = 0;          // 手动刷新不受 3 秒节流限制
+                    reloadPage("手动");
+                })
                 .show();
     }
 

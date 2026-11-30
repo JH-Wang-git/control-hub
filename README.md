@@ -16,9 +16,11 @@
 - 右侧悬浮锁屏环（三层圆环，约 10mm，可拖动）：轻点锁屏，长按 0.6 秒打开设置
 - 锁屏优先用 root（`su -c "input keyevent 26"`），失败回落到设备管理员 `lockNow()`
 - 连上电脑后每 60 秒上报一次电量，低于阈值时电脑弹 Windows 通知
+- **息屏亮起自动刷新**：监听 `ACTION_SCREEN_ON`，一亮屏就 reload 页面（3 秒内只刷一次），
+  解锁时数据已经在手上；刷新前记住当前页，刷完仍停在原来那一页。长按锁屏环 → 设置里还有「立即刷新」
 
 编译：`cd android; .\build.ps1`（需要 JDK 17+ 与 Android SDK build-tools 34），产物在 `android/out/`。
-现成的包：`android/out/ControlHub-Android-1.1.apk`。详见 [android/README.md](android/README.md)。
+现成的包：`android/out/ControlHub-Android-1.2.apk`。详见 [android/README.md](android/README.md)。
 
 ## 截图
 
