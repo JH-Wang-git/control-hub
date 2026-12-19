@@ -383,6 +383,11 @@ vlc      → 影音
   所以只稳定显示刷新率（如 160 HZ）。游戏内的真实帧率需要 ETW/PresentMon 级别的采样，本程序没做。
 - **改了验证码连不上**：手机存的还是旧地址。清掉浏览器缓存或手动换成新地址；管理页保存后会提示新地址。
 - **想换电脑用**：整个 `dist` 文件夹拷过去即可（单文件 exe 自带运行时，不需要装 .NET）。
+- **开机自启后令牌变了 / 多出一个 `app\config\config.json`**：程序本体所在的文件夹带了 **Low 完整性标签**
+  （本机的 `D:\DSH` 就是），发布出来的 `ControlHub.exe` 继承了这个标签。Windows 对带 Low 标签的可执行文件会把进程压到
+  Low 完整性级别，写不进上一级默认（Medium）的 `config\`，于是把它当成「没有同级 config」，自己在 exe 旁边建了一份新的
+  `app\config\config.json`（令牌也重新生成）。修复：管理员运行 `tools\fix-integrity.ps1`
+  给 exe 打 Medium 标签，然后重启程序即可。**每次重新发布 exe 后都要再跑一次。**
 
 ## 6. 二次开发
 
@@ -395,6 +400,14 @@ $env:NUGET_PACKAGES = "D:\DSH\Software\control-hub\.nuget"
     -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
     -o "D:\DSH\Software\control-hub\dist"
 ```
+
+发布到 `app\` 后，如果目录带 Low 完整性标签（本机 `D:\DSH` 就是这样），还要用管理员补一步：
+
+```powershell
+& "D:\DSH\Software\control-hub\tools\fix-integrity.ps1"
+```
+
+否则任务计划 / 管理员身份启动时，进程会掉到 Low 完整性，写不进上一级 `config\`，会新建 `app\config\config.json`。
 
 源码结构：
 
